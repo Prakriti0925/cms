@@ -15,7 +15,11 @@ class PostPolicy
 
     public function view(User $user, Post $post): bool
     {
-        return $this->viewAny($user);
+        if ($user->hasRole(Role::Administrator, Role::Editor)) {
+            return true;
+        }
+
+        return $user->isAuthor() && ($post->author_id === $user->getKey() || $post->isPublished());
     }
 
     public function create(User $user): bool
@@ -39,6 +43,16 @@ class PostPolicy
         }
 
         return $user->isAuthor() && $post->author_id === $user->getKey() && $post->status === 'draft';
+    }
+
+    public function restore(User $user, Post $post): bool
+    {
+        return $user->hasRole(Role::Administrator, Role::Editor);
+    }
+
+    public function forceDelete(User $user, Post $post): bool
+    {
+        return $user->isAdministrator();
     }
 
     public function publish(User $user, Post $post): bool

@@ -24,6 +24,35 @@
             --cms-font-heading: var(--cms-font-sans);
             --cms-font-size-base: 1rem;
             --cms-line-height-base: 1.65;
+@foreach (($themeTokens ?? []) as $token => $value)
+@if (is_string($token) && str_starts_with($token, '--cms-') && is_scalar($value))
+            {{ $token }}: {{ $value }};
+@endif
+@endforeach
+        }
+
+        .skip-link {
+            position: absolute;
+            left: -9999px;
+        }
+
+        .skip-link:focus {
+            position: fixed;
+            top: 0.75rem;
+            left: 0.75rem;
+            z-index: 100;
+            padding: 0.5rem 0.75rem;
+            background: var(--cms-color-primary);
+            color: var(--cms-color-primary-contrast);
+            border-radius: 0.375rem;
+            text-decoration: none;
+            font-weight: 600;
+        }
+
+        a:focus-visible,
+        button:focus-visible {
+            outline: 2px solid var(--cms-color-primary);
+            outline-offset: 2px;
         }
 
         *, *::before, *::after {
@@ -116,14 +145,24 @@
     @stack('head')
 </head>
 <body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
     <header class="cms-header" role="banner">
         <div class="cms-container cms-header-inner">
             <a href="{{ url('/') }}" class="cms-brand">
                 <span>{{ config('app.name', 'CMS') }}</span>
             </a>
             <nav class="cms-nav" aria-label="Primary Navigation">
-                <a href="{{ url('/') }}">Home</a>
-                <a href="{{ url('/admin') }}">Admin</a>
+                @if (! empty($primaryMenu?->items))
+                    @foreach ($primaryMenu->items as $item)
+                        @if (is_array($item) && ! empty($item['label']) && ! empty($item['url']))
+                            <a href="{{ $item['url'] }}">{{ $item['label'] }}</a>
+                        @endif
+                    @endforeach
+                @else
+                    <a href="{{ url('/') }}">Home</a>
+                    <a href="{{ url('/admin') }}">Admin</a>
+                @endif
             </nav>
         </div>
     </header>

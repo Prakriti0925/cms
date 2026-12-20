@@ -2,6 +2,8 @@
 
 namespace App\PageBuilder;
 
+use InvalidArgumentException;
+
 class BlockRegistry
 {
     /**
@@ -9,9 +11,18 @@ class BlockRegistry
      */
     private array $blocks = [];
 
-    public function register(BlockDefinition $definition): void
+    public function register(BlockDefinition $definition, bool $overwrite = false): void
     {
-        $this->blocks[$definition->type()] = $definition;
+        $type = $definition->type();
+
+        if (! $overwrite && isset($this->blocks[$type])) {
+            throw new InvalidArgumentException(sprintf(
+                'Block type "%s" is already registered.',
+                $type,
+            ));
+        }
+
+        $this->blocks[$type] = $definition;
     }
 
     public function get(string $type): ?BlockDefinition

@@ -36,4 +36,14 @@ class MediaPolicy
     {
         return $user->hasRole(Role::Administrator, Role::Editor);
     }
+
+    public function restore(User $user, Media $media): bool
+    {
+        return $user->hasRole(Role::Administrator, Role::Editor);
+    }
+
+    public function forceDelete(User $user, Media $media): bool
+    {
+        return $user->isAdministrator();
+    }
 }

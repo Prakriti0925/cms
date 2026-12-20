@@ -26,13 +26,13 @@ class AuditLogger
         ?User $actor = null,
     ): AuditLog {
         $resolvedActor = $actor ?? Auth::user();
-        $request = $this->request ?? (app()->bound('request') ? request() : null);
+        $request = $this->request ?? (! app()->runningInConsole() && app()->bound('request') ? app('request') : null);
 
         return AuditLog::query()->create([
             'actor_id' => $resolvedActor instanceof User ? $resolvedActor->getKey() : null,
             'action' => $action,
-            'auditable_type' => $auditable?->getMorphClass(),
-            'auditable_id' => $auditable?->getKey(),
+            'auditable_type' => $auditable !== null ? $auditable->getMorphClass() : null,
+            'auditable_id' => $auditable !== null ? $auditable->getKey() : null,
             'ip_address' => $request?->ip(),
             'user_agent' => $request?->userAgent(),
             'metadata' => $metadata,

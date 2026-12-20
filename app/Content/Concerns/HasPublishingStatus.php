@@ -44,22 +44,33 @@ trait HasPublishingStatus
     {
         $now = $at ?? now();
 
-        return $query
-            ->whereIn('status', [self::STATUS_PUBLISHED, self::STATUS_SCHEDULED])
-            ->where(function (Builder $inner) use ($now): void {
-                $inner->whereNull('published_at')
-                    ->orWhere('published_at', '<=', $now);
+        return $query->where(function (Builder $outer) use ($now): void {
+            $outer->where(function (Builder $published) use ($now): void {
+                $published->where('status', self::STATUS_PUBLISHED)
+                    ->where(function (Builder $time) use ($now): void {
+                        $time->whereNull('published_at')
+                            ->orWhere('published_at', '<=', $now);
+                    });
+            })->orWhere(function (Builder $scheduled) use ($now): void {
+                $scheduled->where('status', self::STATUS_SCHEDULED)
+                    ->whereNotNull('published_at')
+                    ->where('published_at', '<=', $now);
             });
+        });
     }
 
     public function isPublished(?CarbonInterface $at = null): bool
     {
         $now = $at ?? now();
 
-        if (! in_array($this->status, [self::STATUS_PUBLISHED, self::STATUS_SCHEDULED], true)) {
-            return false;
+        if ($this->status === self::STATUS_PUBLISHED) {
+            return $this->published_at === null || $this->published_at->lessThanOrEqualTo($now);
         }
 
-        return $this->published_at === null || $this->published_at->lessThanOrEqualTo($now);
+        if ($this->status === self::STATUS_SCHEDULED) {
+            return $this->published_at !== null && $this->published_at->lessThanOrEqualTo($now);
+        }
+
+        return false;
     }
 }

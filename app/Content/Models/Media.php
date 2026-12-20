@@ -14,11 +14,13 @@ class Media extends Model
     protected $table = 'media';
 
     protected $fillable = [
+        'folder_id',
         'disk',
         'path',
         'filename',
         'mime_type',
         'size_bytes',
+        'checksum_sha256',
         'alt_text',
         'metadata',
         'uploaded_by',
@@ -27,6 +29,7 @@ class Media extends Model
     protected function casts(): array
     {
         return [
+            'folder_id' => 'integer',
             'size_bytes' => 'integer',
             'metadata' => 'array',
         ];

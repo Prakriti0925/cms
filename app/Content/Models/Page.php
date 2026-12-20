@@ -5,10 +5,12 @@ namespace App\Content\Models;
 use App\Content\Concerns\HasPublishingStatus;
 use App\Content\Concerns\HasUniqueSlug;
 use App\Models\User;
+use App\PageBuilder\DocumentSchema;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 
 class Page extends Model
 {
@@ -53,21 +55,30 @@ class Page extends Model
         return $this->belongsTo(PageRevision::class, 'current_revision_id');
     }
 
-    public function createRevision(?User $creator = null, ?string $notes = null): PageRevision
+    public function createRevision(?User $creator = null, ?string $notes = null, bool $isAutosave = false): PageRevision
     {
-        $nextVersion = ((int) $this->revisions()->max('version')) + 1;
+        return DB::transaction(function () use ($creator, $notes, $isAutosave): PageRevision {
+            $lockedPage = static::query()->lockForUpdate()->findOrFail($this->getKey());
+            $nextVersion = ((int) $lockedPage->revisions()->max('version')) + 1;
 
-        $revision = $this->revisions()->create([
-            'version' => $nextVersion,
-            'title' => $this->title,
-            'document' => $this->document ?? ['schema_version' => $this->schema_version ?? 1, 'blocks' => []],
-            'schema_version' => $this->schema_version ?? 1,
-            'created_by' => $creator?->getKey(),
-            'notes' => $notes,
-        ]);
+            $document = app(DocumentSchema::class)->validate(
+                $lockedPage->document ?? ['schema_version' => $lockedPage->schema_version ?? DocumentSchema::CURRENT_VERSION, 'blocks' => []]
+            );
 
-        $this->forceFill(['current_revision_id' => $revision->getKey()])->save();
+            $revision = $lockedPage->revisions()->create([
+                'version' => $nextVersion,
+                'title' => $lockedPage->title,
+                'document' => $document,
+                'schema_version' => $document['schema_version'],
+                'is_autosave' => $isAutosave,
+                'created_by' => $creator?->getKey(),
+                'notes' => $notes,
+            ]);
 
-        return $revision;
+            $lockedPage->forceFill(['current_revision_id' => $revision->getKey()])->save();
+            $this->setAttribute('current_revision_id', $revision->getKey());
+
+            return $revision;
+        });
     }
 }

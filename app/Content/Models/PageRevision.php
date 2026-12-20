@@ -16,6 +16,7 @@ class PageRevision extends Model
         'title',
         'document',
         'schema_version',
+        'is_autosave',
         'created_by',
         'notes',
     ];
@@ -26,6 +27,7 @@ class PageRevision extends Model
             'version' => 'integer',
             'document' => 'array',
             'schema_version' => 'integer',
+            'is_autosave' => 'boolean',
             'created_at' => 'datetime',
         ];
     }

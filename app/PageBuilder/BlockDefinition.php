@@ -15,6 +15,11 @@ abstract class BlockDefinition
         return 1;
     }
 
+    public function isCompatible(?string $cmsVersion = null, ?string $themeVersion = null): bool
+    {
+        return true;
+    }
+
     /**
      * @return array<string, mixed>
      */
@@ -29,6 +34,34 @@ abstract class BlockDefinition
      */
     public function normalize(array $data): array
     {
-        return array_replace_recursive($this->defaultData(), $data);
+        return $this->mergeDefaults($this->defaultData(), $data);
+    }
+
+    /**
+     * Recursively merge associative defaults while replacing indexed lists wholesale.
+     *
+     * @param  array<string, mixed>  $defaults
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    protected function mergeDefaults(array $defaults, array $data): array
+    {
+        $result = $defaults;
+
+        foreach ($data as $key => $value) {
+            if (
+                is_array($value)
+                && isset($result[$key])
+                && is_array($result[$key])
+                && ! array_is_list($value)
+                && ! array_is_list($result[$key])
+            ) {
+                $result[$key] = $this->mergeDefaults($result[$key], $value);
+            } else {
+                $result[$key] = $value;
+            }
+        }
+
+        return $result;
     }
 }

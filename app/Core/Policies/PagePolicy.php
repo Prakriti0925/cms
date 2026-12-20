@@ -15,7 +15,11 @@ class PagePolicy
 
     public function view(User $user, Page $page): bool
     {
-        return $this->viewAny($user);
+        if ($user->hasRole(Role::Administrator, Role::Editor)) {
+            return true;
+        }
+
+        return $user->isAuthor() && ($page->author_id === $user->getKey() || $page->isPublished());
     }
 
     public function create(User $user): bool
@@ -35,6 +39,16 @@ class PagePolicy
     public function delete(User $user, Page $page): bool
     {
         return $user->hasRole(Role::Administrator, Role::Editor);
+    }
+
+    public function restore(User $user, Page $page): bool
+    {
+        return $user->hasRole(Role::Administrator, Role::Editor);
+    }
+
+    public function forceDelete(User $user, Page $page): bool
+    {
+        return $user->isAdministrator();
     }
 
     public function publish(User $user, Page $page): bool

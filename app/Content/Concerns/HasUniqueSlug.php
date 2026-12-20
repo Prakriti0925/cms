@@ -3,6 +3,7 @@
 namespace App\Content\Concerns;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Str;
 
 trait HasUniqueSlug
@@ -43,7 +44,13 @@ trait HasUniqueSlug
 
     protected static function slugExists(string $slug, mixed $ignoreKey = null, string $slugColumn = 'slug'): bool
     {
-        $query = static::query()->where($slugColumn, $slug);
+        $query = static::query();
+
+        if (in_array(SoftDeletes::class, class_uses_recursive(static::class), true)) {
+            $query->withTrashed();
+        }
+
+        $query->where($slugColumn, $slug);
 
         if ($ignoreKey !== null) {
             $keyName = (new static)->getKeyName();

@@ -10,11 +10,13 @@ return new class extends Migration
     {
         Schema::create('media', function (Blueprint $table) {
             $table->id();
+            $table->unsignedBigInteger('folder_id')->nullable()->index();
             $table->string('disk', 64)->default('local');
             $table->string('path');
             $table->string('filename');
             $table->string('mime_type', 128)->nullable();
             $table->unsignedBigInteger('size_bytes')->default(0);
+            $table->string('checksum_sha256', 64)->nullable()->index();
             $table->string('alt_text')->nullable();
             $table->json('metadata')->nullable();
             $table->foreignId('uploaded_by')->nullable()->constrained('users')->nullOnDelete();
@@ -45,6 +47,7 @@ return new class extends Migration
             $table->string('title');
             $table->json('document');
             $table->unsignedSmallInteger('schema_version')->default(1);
+            $table->boolean('is_autosave')->default(false)->index();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->string('notes')->nullable();
             $table->timestamp('created_at')->useCurrent();

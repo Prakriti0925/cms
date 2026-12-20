@@ -2,6 +2,7 @@
 
 namespace App\PageBuilder;
 
+use App\PageBuilder\Exceptions\InvalidDocumentSchemaException;
 use Illuminate\Support\Facades\View;
 
 class PageRenderer
@@ -34,12 +35,35 @@ class PageRenderer
                 $rendered[] = View::make($this->missingBlockView, [
                     'type' => $type,
                     'schemaVersion' => $blockVersion,
+                    'reason' => 'missing',
                 ])->render();
 
                 continue;
             }
 
-            $migratedData = $this->migrator->migrate($definition, $data, $blockVersion);
+            if (! $definition->isCompatible()) {
+                $rendered[] = View::make($this->missingBlockView, [
+                    'type' => $type,
+                    'schemaVersion' => $blockVersion,
+                    'reason' => 'incompatible',
+                ])->render();
+
+                continue;
+            }
+
+            try {
+                $migratedData = $this->migrator->migrate($definition, $data, $blockVersion);
+            } catch (InvalidDocumentSchemaException $e) {
+                report($e);
+
+                $rendered[] = View::make($this->missingBlockView, [
+                    'type' => $type,
+                    'schemaVersion' => $blockVersion,
+                    'reason' => 'schema_mismatch',
+                ])->render();
+
+                continue;
+            }
 
             $rendered[] = View::make($definition->view(), [
                 'block' => $definition,
