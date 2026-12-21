@@ -174,8 +174,17 @@
     </main>
 
     <footer class="cms-footer" role="contentinfo">
-        <div class="cms-container">
-            <p>&copy; {{ date('Y') }} {{ config('app.name', 'CMS') }}. All rights reserved.</p>
+        <div class="cms-container" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;">
+            <p style="margin: 0;">&copy; {{ date('Y') }} {{ config('app.name', 'CMS') }}. All rights reserved.</p>
+            @if (! empty($footerMenu?->items))
+                <nav class="cms-nav" aria-label="Footer Navigation">
+                    @foreach ($footerMenu->items as $item)
+                        @if (is_array($item) && ! empty($item['label']) && ! empty($item['url']))
+                            <a href="{{ $item['url'] }}">{{ $item['label'] }}</a>
+                        @endif
+                    @endforeach
+                </nav>
+            @endif
         </div>
     </footer>
 

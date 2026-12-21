@@ -1,0 +1,16 @@
+{
+    "title": "Apex Agency Preview",
+    "blocks": [
+        {
+            "type": "hero",
+            "schema_version": 1,
+            "data": {
+                "eyebrow": "Apex Agency Theme",
+                "heading": "Modern Editorial & Agency Sites",
+                "subheading": "Token-driven, accessible, and fast by default.",
+                "cta_label": "Start a Project",
+                "cta_url": "#main-content"
+            }
+        }
+    ]
+}

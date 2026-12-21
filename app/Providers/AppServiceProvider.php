@@ -19,6 +19,12 @@ use App\Core\Policies\PagePolicy;
 use App\Core\Policies\PostPolicy;
 use App\Core\Policies\TagPolicy;
 use App\Core\Policies\UserPolicy;
+use App\Extensions\CompatibilityChecker;
+use App\Extensions\Contracts\HealthChecker;
+use App\Extensions\Contracts\MigrationRunner;
+use App\Extensions\DefaultHealthChecker;
+use App\Extensions\NullMigrationRunner;
+use App\Extensions\StagedExtensionInstaller;
 use App\Models\User;
 use App\PageBuilder\BlockMigrator;
 use App\PageBuilder\BlockRegistry;
@@ -52,6 +58,10 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(BlockMigrator::class);
         $this->app->singleton(DocumentSchema::class);
         $this->app->singleton(PageRenderer::class);
+        $this->app->singleton(CompatibilityChecker::class);
+        $this->app->bind(MigrationRunner::class, NullMigrationRunner::class);
+        $this->app->bind(HealthChecker::class, DefaultHealthChecker::class);
+        $this->app->bind(StagedExtensionInstaller::class);
     }
 
     /**
@@ -64,10 +74,18 @@ class AppServiceProvider extends ServiceProvider
         View::composer('theme::layouts.app', function (BladeView $view): void {
             if (! $view->offsetExists('primaryMenu')) {
                 $primaryMenu = Schema::hasTable('menus')
-                    ? Menu::query()->where('location', 'primary')->first()
+                    ? Menu::query()->where('location', 'primary')->latest('updated_at')->first()
                     : null;
 
                 $view->with('primaryMenu', $primaryMenu);
+            }
+
+            if (! $view->offsetExists('footerMenu')) {
+                $footerMenu = Schema::hasTable('menus')
+                    ? Menu::query()->where('location', 'footer')->latest('updated_at')->first()
+                    : null;
+
+                $view->with('footerMenu', $footerMenu);
             }
 
             if (! $view->offsetExists('themeTokens')) {

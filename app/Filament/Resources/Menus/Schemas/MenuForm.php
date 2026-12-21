@@ -19,6 +19,7 @@ class MenuForm
                     'primary' => 'Primary Header',
                     'footer' => 'Footer',
                 ])
+                ->helperText('Assign to "Primary Header" to show in the top navbar, or "Footer" to show in the site footer.')
                 ->nullable(),
             Repeater::make('items')
                 ->schema([

@@ -1,0 +1,31 @@
+{
+    "name": "Pro Blocks Pack",
+    "slug": "pro-blocks-pack",
+    "type": "block_pack",
+    "version": "1.0.0",
+    "requires": {
+        "cms": "^1.0",
+        "php": "^8.3",
+        "theme_contract": "^1.0",
+        "document_schema_version": 1
+    },
+    "dependencies": {},
+    "entry_points": {
+        "blocks": [
+            "PricingBlock",
+            "TestimonialsBlock",
+            "FaqBlock",
+            "HeroVariantBlock"
+        ]
+    },
+    "preview": {
+        "mode": "fixture",
+        "fixture": "preview/fixture.json"
+    },
+    "permissions": [
+        "blocks.register"
+    ],
+    "integrity": {
+        "algorithm": "ed25519+sha256"
+    }
+}
