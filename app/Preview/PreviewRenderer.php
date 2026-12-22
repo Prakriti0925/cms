@@ -2,7 +2,9 @@
 
 namespace App\Preview;
 
+use App\Content\Models\Menu;
 use App\Content\Models\Page;
+use App\Content\Services\MenuNormalizer;
 use App\PageBuilder\DocumentSchema;
 use App\PageBuilder\PageRenderer;
 use App\Preview\Models\PreviewSession;
@@ -21,6 +23,13 @@ class PreviewRenderer
         $config = $session->configuration;
         $themeTokens = is_array($config?->theme_tokens) ? $config->theme_tokens : [];
         $fixturePayload = is_array($config?->fixture_payload) ? $config->fixture_payload : [];
+        $overrides = is_array($config?->overrides) ? $config->overrides : [];
+
+        $menuVariantOverride = is_string($overrides['primary_menu_variant'] ?? null)
+            ? $overrides['primary_menu_variant']
+            : null;
+        $primaryMenu = Menu::query()->where('location', 'primary')->latest('updated_at')->first();
+        $primaryMenuData = app(MenuNormalizer::class)->normalizeMenu($primaryMenu, 'primary', $menuVariantOverride);
 
         if (! empty($fixturePayload['blocks']) && is_array($fixturePayload['blocks'])) {
             $document = [
@@ -46,7 +55,8 @@ class PreviewRenderer
             ]),
             'renderedBlocks' => $renderedBlocks,
             'themeTokens' => $themeTokens,
-            'primaryMenu' => null,
+            'primaryMenu' => $primaryMenu,
+            'primaryMenuData' => $primaryMenuData,
         ])->render();
     }
 
