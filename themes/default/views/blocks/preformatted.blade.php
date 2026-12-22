@@ -1,0 +1,1 @@
+<pre class="cms-block cms-block--preformatted" style="margin: 1.25rem 0; padding: 1rem; background: var(--cms-color-surface, #f8fafc); border: 1px solid var(--cms-color-border, #e2e8f0); border-radius: var(--cms-radius, 0.375rem); overflow-x: auto; white-space: pre-wrap;">{{ $data['text'] ?? '' }}</pre>

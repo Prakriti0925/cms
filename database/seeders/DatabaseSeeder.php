@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Content\Models\Category;
+use App\Content\Models\FormSubmission;
 use App\Content\Models\Media;
 use App\Content\Models\Menu;
 use App\Content\Models\Page;
@@ -14,6 +15,8 @@ use App\Core\Models\SiteSetting;
 use App\Extensions\Models\Extension;
 use App\Licensing\Models\LicenseCache;
 use App\Models\User;
+use App\PageBuilder\Models\BlockPreset;
+use App\Themes\Models\TemplateAssignment;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
@@ -413,6 +416,118 @@ class DatabaseSeeder extends Seeder
                 'grace_until' => now()->addDays(21),
             ],
         );
+
+        // Block Presets
+        BlockPreset::query()->updateOrCreate(
+            ['slug' => 'global-newsletter-cta'],
+            [
+                'name' => 'Global Newsletter CTA',
+                'block_type' => 'cta',
+                'schema_version' => 1,
+                'sync_mode' => BlockPreset::SYNC_LINKED,
+                'created_by' => $admin->id,
+                'data' => [
+                    'heading' => 'Stay in the loop with {{ site.name }}',
+                    'description' => 'Get monthly release notes and theme tips.',
+                    'button_label' => 'Subscribe Now',
+                    'button_url' => '/pricing',
+                ],
+            ],
+        );
+
+        BlockPreset::query()->updateOrCreate(
+            ['slug' => 'agency-hero-starter'],
+            [
+                'name' => 'Agency Hero Starter',
+                'block_type' => 'hero',
+                'schema_version' => 1,
+                'sync_mode' => BlockPreset::SYNC_DETACHED,
+                'created_by' => $editor->id,
+                'data' => [
+                    'eyebrow' => 'Digital Studio',
+                    'heading' => 'We Design & Ship Modular Web Products',
+                    'subheading' => 'Fast, accessible Laravel sites built for growth.',
+                    'cta_label' => 'See Pricing',
+                    'cta_url' => '/pricing',
+                ],
+            ],
+        );
+
+        // Template Assignments
+        TemplateAssignment::query()->updateOrCreate(
+            ['name' => 'Global Launch Announcement Bar'],
+            [
+                'location' => 'announcement_bar',
+                'scope' => 'global',
+                'priority' => 10,
+                'is_active' => true,
+                'document' => [
+                    'schema_version' => 1,
+                    'blocks' => [
+                        [
+                            'type' => 'text',
+                            'schema_version' => 1,
+                            'data' => [
+                                'heading' => '',
+                                'body' => '<p><strong>New:</strong> Visual Page Builder &amp; Apex Agency Theme v1.0 are now live.</p>',
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        );
+
+        TemplateAssignment::query()->updateOrCreate(
+            ['name' => 'Pricing Page Custom Footer CTA'],
+            [
+                'location' => 'footer',
+                'scope' => 'page',
+                'slug_pattern' => 'pricing',
+                'priority' => 5,
+                'is_active' => false,
+                'document' => [
+                    'schema_version' => 1,
+                    'blocks' => [
+                        [
+                            'type' => 'cta',
+                            'schema_version' => 1,
+                            'data' => [
+                                'heading' => 'Need an Enterprise Plan?',
+                                'button_label' => 'Contact Sales',
+                                'button_url' => '/about',
+                            ],
+                        ],
+                    ],
+                ],
+            ],
+        );
+
+        // Form Submissions
+        if (FormSubmission::query()->count() === 0) {
+            FormSubmission::query()->create([
+                'form_key' => 'contact',
+                'page_id' => $homePage->id,
+                'payload' => [
+                    'name' => 'Alice Chen',
+                    'email' => 'alice@agency.test',
+                    'message' => 'We would love to use this CMS for our next 3 client launches!',
+                ],
+                'ip_address' => '127.0.0.1',
+                'user_agent' => 'SeededBrowser/1.0',
+            ]);
+
+            FormSubmission::query()->create([
+                'form_key' => 'sales',
+                'page_id' => $aboutPage->id,
+                'payload' => [
+                    'name' => 'Bob Rivera',
+                    'email' => 'bob@studio.test',
+                    'message' => 'Can we get a multi-site agency license for Apex Agency Theme?',
+                ],
+                'ip_address' => '127.0.0.1',
+                'user_agent' => 'SeededBrowser/1.0',
+            ]);
+        }
 
         app(AuditLogger::class)->record('system.seeded', null, ['seeder' => self::class], $admin);
     }

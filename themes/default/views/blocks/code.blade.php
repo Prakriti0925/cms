@@ -1,0 +1,1 @@
+<pre class="cms-block cms-block--code" style="margin: 1.25rem 0; padding: 1rem; background: #0f172a; color: #f8fafc; border-radius: var(--cms-radius, 0.375rem); overflow-x: auto; font-size: 0.875rem;"><code data-language="{{ $data['language'] ?? 'text' }}">{{ $data['code'] ?? '' }}</code></pre>

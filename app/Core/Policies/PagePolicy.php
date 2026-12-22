@@ -55,4 +55,9 @@ class PagePolicy
     {
         return $user->role?->canPublish() ?? false;
     }
+
+    public function lockBlocks(User $user): bool
+    {
+        return $user->isAdministrator();
+    }
 }

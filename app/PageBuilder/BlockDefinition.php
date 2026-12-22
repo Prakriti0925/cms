@@ -10,6 +10,34 @@ abstract class BlockDefinition
 
     abstract public function view(): string;
 
+    public function category(): string
+    {
+        return 'General';
+    }
+
+    public function icon(): string
+    {
+        return '□';
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function keywords(): array
+    {
+        return [];
+    }
+
+    /**
+     * Declarative inspector field definitions for both VisualPageBuilder and BlockPresetForm.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function inspectorFields(): array
+    {
+        return [];
+    }
+
     public function schemaVersion(): int
     {
         return 1;

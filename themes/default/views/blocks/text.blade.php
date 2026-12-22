@@ -4,7 +4,7 @@
     @endif
     @if (! empty($data['body']))
         <div style="max-width: 48rem;">
-            {!! nl2br(e($data['body'])) !!}
+            {!! \App\Filament\Pages\VisualPageBuilder::sanitizeRichText((string) $data['body']) !!}
         </div>
     @endif
 </section>

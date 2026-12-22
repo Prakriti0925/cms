@@ -24,6 +24,9 @@
             --cms-font-heading: var(--cms-font-sans);
             --cms-font-size-base: 1rem;
             --cms-line-height-base: 1.65;
+            /* Layout & Radius */
+            --cms-container-width: 72rem;
+            --cms-radius: 0.375rem;
 @foreach (($themeTokens ?? []) as $token => $value)
 @if (is_string($token) && str_starts_with($token, '--cms-') && is_scalar($value))
             {{ $token }}: {{ $value }};
@@ -79,9 +82,35 @@
 
         .cms-container {
             width: 100%;
-            max-width: 72rem;
+            max-width: var(--cms-container-width, 72rem);
             margin: 0 auto;
             padding: 0 1.5rem;
+        }
+
+        .cms-motion--fade_up {
+            animation: cmsFadeUp 0.5s ease both;
+        }
+
+        .cms-motion--fade_in {
+            animation: cmsFadeIn 0.5s ease both;
+        }
+
+        @keyframes cmsFadeUp {
+            from { opacity: 0; transform: translateY(12px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes cmsFadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .cms-motion--fade_up,
+            .cms-motion--fade_in {
+                animation: none !important;
+                transition: none !important;
+            }
         }
 
         .cms-header {
@@ -147,25 +176,44 @@
 <body>
     <a href="#main-content" class="skip-link">Skip to main content</a>
 
-    <header class="cms-header" role="banner">
-        <div class="cms-container cms-header-inner">
-            <a href="{{ url('/') }}" class="cms-brand">
-                <span>{{ config('app.name', 'CMS') }}</span>
-            </a>
-            <nav class="cms-nav" aria-label="Primary Navigation">
-                @if (! empty($primaryMenu?->items))
-                    @foreach ($primaryMenu->items as $item)
-                        @if (is_array($item) && ! empty($item['label']) && ! empty($item['url']))
-                            <a href="{{ $item['url'] }}">{{ $item['label'] }}</a>
-                        @endif
-                    @endforeach
-                @else
-                    <a href="{{ url('/') }}">Home</a>
-                    <a href="{{ url('/admin') }}">Admin</a>
-                @endif
-            </nav>
+    @php
+        $primaryVariant = $primaryMenuData['variant'] ?? 'inline';
+        $primaryItems = $primaryMenuData['items'] ?? [];
+        $footerVariant = $footerMenuData['variant'] ?? 'inline_bar';
+        $footerItems = $footerMenuData['items'] ?? [];
+        // Precedence per region: child @section > active TemplateAssignment > default theme chrome.
+        $regionHtml = is_array($templateRegions ?? null) ? $templateRegions : [];
+    @endphp
+
+    @hasSection('announcement_bar')
+        <div class="cms-announcement-bar" role="region" aria-label="Announcement">
+            @yield('announcement_bar')
         </div>
-    </header>
+    @elseif (! empty($regionHtml['announcement_bar']))
+        <div class="cms-announcement-bar cms-template-region" role="region" aria-label="Announcement" data-template-region="announcement_bar">
+            {!! $regionHtml['announcement_bar'] !!}
+        </div>
+    @endif
+
+    @hasSection('header')
+        @yield('header')
+    @elseif (! empty($regionHtml['header']))
+        <header class="cms-header cms-template-region" role="banner" data-template-region="header">
+            {!! $regionHtml['header'] !!}
+        </header>
+    @else
+        <header class="cms-header" role="banner">
+            <div class="cms-container cms-header-inner" @if ($primaryVariant === 'centered') style="flex-direction: column; text-align: center;" @endif>
+                <a href="{{ url('/') }}" class="cms-brand">
+                    <span>{{ config('app.name', 'CMS') }}</span>
+                </a>
+                @includeFirst(
+                    ["theme::partials.nav.{$primaryVariant}", 'theme::partials.nav.inline'],
+                    ['items' => $primaryItems]
+                )
+            </div>
+        </header>
+    @endif
 
     <main class="cms-main" id="main-content">
         <div class="cms-container">
@@ -173,20 +221,23 @@
         </div>
     </main>
 
-    <footer class="cms-footer" role="contentinfo">
-        <div class="cms-container" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;">
-            <p style="margin: 0;">&copy; {{ date('Y') }} {{ config('app.name', 'CMS') }}. All rights reserved.</p>
-            @if (! empty($footerMenu?->items))
-                <nav class="cms-nav" aria-label="Footer Navigation">
-                    @foreach ($footerMenu->items as $item)
-                        @if (is_array($item) && ! empty($item['label']) && ! empty($item['url']))
-                            <a href="{{ $item['url'] }}">{{ $item['label'] }}</a>
-                        @endif
-                    @endforeach
-                </nav>
-            @endif
-        </div>
-    </footer>
+    @hasSection('footer')
+        @yield('footer')
+    @elseif (! empty($regionHtml['footer']))
+        <footer class="cms-footer cms-template-region" role="contentinfo" data-template-region="footer">
+            {!! $regionHtml['footer'] !!}
+        </footer>
+    @else
+        <footer class="cms-footer" role="contentinfo">
+            <div class="cms-container" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;">
+                <p style="margin: 0;">&copy; {{ date('Y') }} {{ config('app.name', 'CMS') }}. All rights reserved.</p>
+                @includeFirst(
+                    ["theme::partials.footer.{$footerVariant}", 'theme::partials.footer.inline_bar'],
+                    ['items' => $footerItems]
+                )
+            </div>
+        </footer>
+    @endif
 
     @stack('scripts')
 </body>

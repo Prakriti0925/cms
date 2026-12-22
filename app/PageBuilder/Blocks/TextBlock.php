@@ -13,7 +13,7 @@ class TextBlock extends BlockDefinition
 
     public function label(): string
     {
-        return 'Text';
+        return 'Paragraph';
     }
 
     public function view(): string
@@ -21,11 +21,34 @@ class TextBlock extends BlockDefinition
         return 'theme::blocks.text';
     }
 
+    public function category(): string
+    {
+        return 'Text';
+    }
+
+    public function icon(): string
+    {
+        return '¶';
+    }
+
+    public function keywords(): array
+    {
+        return ['paragraph', 'copy', 'rich text', 'content'];
+    }
+
+    public function inspectorFields(): array
+    {
+        return [
+            ['name' => 'heading', 'label' => 'Optional Heading', 'type' => 'text', 'dynamic_tags' => true],
+            ['name' => 'body', 'label' => 'Body', 'type' => 'richtext', 'dynamic_tags' => true],
+        ];
+    }
+
     public function defaultData(): array
     {
         return [
             'heading' => '',
-            'body' => '',
+            'body' => '<p>Start writing your paragraph...</p>',
         ];
     }
 }
