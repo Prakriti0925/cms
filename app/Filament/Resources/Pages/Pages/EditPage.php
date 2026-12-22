@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Pages\Pages;
 
 use App\Content\Models\PageRevision;
 use App\Core\Audit\AuditLogger;
+use App\Filament\Pages\VisualPageBuilder;
 use App\Filament\Resources\Pages\PageResource;
 use App\PageBuilder\DocumentSchema;
 use Filament\Actions\Action;
@@ -14,6 +15,7 @@ use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\On;
 
 class EditPage extends EditRecord
 {
@@ -22,6 +24,9 @@ class EditPage extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('visualBuilder')
+                ->label('Open Visual Builder')
+                ->url(fn (): string => url("/admin/pages/{$this->record->id}/builder")),
             Action::make('restoreRevision')
                 ->label('Restore Revision')
                 ->form([
@@ -64,12 +69,34 @@ class EditPage extends EditRecord
         ];
     }
 
+    /**
+     * Sync blocks edited in the embedded VisualPageBuilder into the EditPage form state.
+     *
+     * @param  array<int, array<string, mixed>>  $blocks
+     */
+    #[On('builder-blocks-updated')]
+    public function syncBuilderBlocks(array $blocks, int $schemaVersion = DocumentSchema::CURRENT_VERSION): void
+    {
+        $this->data['document'] = [
+            'schema_version' => $schemaVersion,
+            'blocks' => $blocks,
+        ];
+    }
+
     protected function mutateFormDataBeforeSave(array $data): array
     {
+        $document = is_array($data['document'] ?? null) ? $data['document'] : [];
+        $schemaVersion = isset($document['schema_version']) && is_int($document['schema_version'])
+            ? $document['schema_version']
+            : ($this->record->schema_version ?? DocumentSchema::CURRENT_VERSION);
+
+        $blocks = is_array($document['blocks'] ?? null) ? $document['blocks'] : [];
+
         $data['document'] = [
-            'schema_version' => $this->record->schema_version ?? DocumentSchema::CURRENT_VERSION,
-            'blocks' => $data['document']['blocks'] ?? [],
+            'schema_version' => $schemaVersion,
+            'blocks' => VisualPageBuilder::snapshotDetachedPresets($blocks),
         ];
+        $data['schema_version'] = $schemaVersion;
 
         return $data;
     }

@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources\Pages\Tables;
 
+use App\Content\Models\Page;
+use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Actions\EditAction;
@@ -27,6 +29,9 @@ class PagesTable
                 TrashedFilter::make(),
             ])
             ->recordActions([
+                Action::make('visualBuilder')
+                    ->label('Visual Builder')
+                    ->url(fn (Page $record): string => url("/admin/pages/{$record->id}/builder")),
                 EditAction::make(),
             ])
             ->toolbarActions([

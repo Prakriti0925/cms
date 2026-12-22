@@ -1,42 +1,27 @@
 <x-filament-panels::page>
     <div class="space-y-4">
-        <div class="flex flex-wrap items-center gap-4">
-            <label class="text-sm font-medium">
-                Content Mode:
-                <select wire:model.live="mode" wire:change="refreshPreview" class="ml-2 rounded border-gray-300 dark:bg-gray-800">
-                    <option value="demo">Sample Demo Content</option>
-                    <option value="live">Live Site Content</option>
-                </select>
-            </label>
-
-            <label class="text-sm font-medium">
-                Viewport:
-                <select wire:model.live="viewport" wire:change="refreshPreview" class="ml-2 rounded border-gray-300 dark:bg-gray-800">
-                    <option value="desktop">Desktop (1440px)</option>
-                    <option value="tablet">Tablet (768px)</option>
-                    <option value="mobile">Mobile (390px)</option>
-                </select>
-            </label>
-
-            <label class="text-sm font-medium">
-                Ephemeral Primary Color:
-                <input type="color" wire:model.live="primaryColor" wire:change="refreshPreview" class="ml-2 h-8 w-12 rounded border" />
-            </label>
-
-            <x-filament::button wire:click="refreshPreview">
-                Refresh Preview Token
-            </x-filament::button>
+        <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
+            <div class="flex items-center gap-2">
+                <x-filament::button size="xs" wire:click="refreshToken">
+                    Refresh Preview Token
+                </x-filament::button>
+                <span class="text-xs text-gray-500">Isolated Separate-Origin Preview Studio</span>
+            </div>
         </div>
 
-        @if ($previewUrl)
-            <div class="overflow-x-auto rounded-lg border border-gray-200 bg-gray-100 p-4 dark:border-gray-700 dark:bg-gray-900">
+        <div class="overflow-hidden rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
+            @if (! empty($previewUrl))
                 <iframe
                     src="{{ $previewUrl }}"
-                    title="Isolated Preview Studio"
+                    class="h-[70vh] w-full border-0"
                     sandbox="allow-same-origin"
-                    style="width: {{ $this->viewportWidth() }}; height: 700px; background: #fff; border: 1px solid #cbd5e1; margin: 0 auto; display: block;"
+                    title="Isolated Preview Studio"
                 ></iframe>
-            </div>
-        @endif
+            @else
+                <div class="p-8 text-center text-sm text-gray-500">
+                    Click "Refresh Preview Token" to load an isolated preview session.
+                </div>
+            @endif
+        </div>
     </div>
 </x-filament-panels::page>

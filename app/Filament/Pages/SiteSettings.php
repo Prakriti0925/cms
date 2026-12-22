@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Core\Audit\AuditLogger;
 use App\Core\Models\SiteSetting;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Forms\Components\ColorPicker;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -31,6 +32,16 @@ class SiteSettings extends Page
     public static function canAccess(): bool
     {
         return Auth::user()?->isAdministrator() ?? false;
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('openDesignStudio')
+                ->label('Open Design Studio Preview')
+                ->url(url('/admin/design-studio'))
+                ->color('gray'),
+        ];
     }
 
     public function mount(): void
