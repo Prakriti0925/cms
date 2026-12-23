@@ -172,6 +172,8 @@
         }
     </style>
     @stack('head')
+    {!! app(\App\PageBuilder\PageAssetCollector::class)->renderStyleTags() !!}
+    {!! (string) app(\App\Extensions\HookRegistry::class)->applyFilters('cms.seo.head', '') !!}
 </head>
 <body>
     <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -183,36 +185,43 @@
         $footerItems = $footerMenuData['items'] ?? [];
         // Precedence per region: child @section > active TemplateAssignment > default theme chrome.
         $regionHtml = is_array($templateRegions ?? null) ? $templateRegions : [];
+        $hideAnnouncement = (bool) ($page?->hide_announcement_bar ?? false);
+        $hideHeader = (bool) ($page?->hide_header ?? false);
+        $hideFooter = (bool) ($page?->hide_footer ?? false);
     @endphp
 
-    @hasSection('announcement_bar')
-        <div class="cms-announcement-bar" role="region" aria-label="Announcement">
-            @yield('announcement_bar')
-        </div>
-    @elseif (! empty($regionHtml['announcement_bar']))
-        <div class="cms-announcement-bar cms-template-region" role="region" aria-label="Announcement" data-template-region="announcement_bar">
-            {!! $regionHtml['announcement_bar'] !!}
-        </div>
+    @if (! $hideAnnouncement)
+        @hasSection('announcement_bar')
+            <div class="cms-announcement-bar" role="region" aria-label="Announcement">
+                @yield('announcement_bar')
+            </div>
+        @elseif (! empty($regionHtml['announcement_bar']))
+            <div class="cms-announcement-bar cms-template-region" role="region" aria-label="Announcement" data-template-region="announcement_bar">
+                {!! $regionHtml['announcement_bar'] !!}
+            </div>
+        @endif
     @endif
 
-    @hasSection('header')
-        @yield('header')
-    @elseif (! empty($regionHtml['header']))
-        <header class="cms-header cms-template-region" role="banner" data-template-region="header">
-            {!! $regionHtml['header'] !!}
-        </header>
-    @else
-        <header class="cms-header" role="banner">
-            <div class="cms-container cms-header-inner" @if ($primaryVariant === 'centered') style="flex-direction: column; text-align: center;" @endif>
-                <a href="{{ url('/') }}" class="cms-brand">
-                    <span>{{ config('app.name', 'CMS') }}</span>
-                </a>
-                @includeFirst(
-                    ["theme::partials.nav.{$primaryVariant}", 'theme::partials.nav.inline'],
-                    ['items' => $primaryItems]
-                )
-            </div>
-        </header>
+    @if (! $hideHeader)
+        @hasSection('header')
+            @yield('header')
+        @elseif (! empty($regionHtml['header']))
+            <header class="cms-header cms-template-region" role="banner" data-template-region="header">
+                {!! $regionHtml['header'] !!}
+            </header>
+        @else
+            <header class="cms-header" role="banner">
+                <div class="cms-container cms-header-inner" @if ($primaryVariant === 'centered') style="flex-direction: column; text-align: center;" @endif>
+                    <a href="{{ url('/') }}" class="cms-brand">
+                        <span>{{ config('app.name', 'CMS') }}</span>
+                    </a>
+                    @includeFirst(
+                        ["theme::partials.nav.{$primaryVariant}", 'theme::partials.nav.inline'],
+                        ['items' => $primaryItems]
+                    )
+                </div>
+            </header>
+        @endif
     @endif
 
     <main class="cms-main" id="main-content">
@@ -221,24 +230,27 @@
         </div>
     </main>
 
-    @hasSection('footer')
-        @yield('footer')
-    @elseif (! empty($regionHtml['footer']))
-        <footer class="cms-footer cms-template-region" role="contentinfo" data-template-region="footer">
-            {!! $regionHtml['footer'] !!}
-        </footer>
-    @else
-        <footer class="cms-footer" role="contentinfo">
-            <div class="cms-container" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;">
-                <p style="margin: 0;">&copy; {{ date('Y') }} {{ config('app.name', 'CMS') }}. All rights reserved.</p>
-                @includeFirst(
-                    ["theme::partials.footer.{$footerVariant}", 'theme::partials.footer.inline_bar'],
-                    ['items' => $footerItems]
-                )
-            </div>
-        </footer>
+    @if (! $hideFooter)
+        @hasSection('footer')
+            @yield('footer')
+        @elseif (! empty($regionHtml['footer']))
+            <footer class="cms-footer cms-template-region" role="contentinfo" data-template-region="footer">
+                {!! $regionHtml['footer'] !!}
+            </footer>
+        @else
+            <footer class="cms-footer" role="contentinfo">
+                <div class="cms-container" style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem;">
+                    <p style="margin: 0;">&copy; {{ date('Y') }} {{ config('app.name', 'CMS') }}. All rights reserved.</p>
+                    @includeFirst(
+                        ["theme::partials.footer.{$footerVariant}", 'theme::partials.footer.inline_bar'],
+                        ['items' => $footerItems]
+                    )
+                </div>
+            </footer>
+        @endif
     @endif
 
+    {!! app(\App\PageBuilder\PageAssetCollector::class)->renderScriptTags() !!}
     @stack('scripts')
 </body>
 </html>

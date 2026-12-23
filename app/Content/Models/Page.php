@@ -27,6 +27,9 @@ class Page extends Model
         'current_revision_id',
         'document',
         'schema_version',
+        'hide_header',
+        'hide_footer',
+        'hide_announcement_bar',
         'meta_title',
         'meta_description',
     ];
@@ -37,6 +40,9 @@ class Page extends Model
             'published_at' => 'datetime',
             'document' => 'array',
             'schema_version' => 'integer',
+            'hide_header' => 'boolean',
+            'hide_footer' => 'boolean',
+            'hide_announcement_bar' => 'boolean',
         ];
     }
 

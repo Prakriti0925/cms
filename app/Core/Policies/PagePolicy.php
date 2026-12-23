@@ -60,4 +60,9 @@ class PagePolicy
     {
         return $user->isAdministrator();
     }
+
+    public function manageCustomCode(User $user): bool
+    {
+        return $user->isAdministrator();
+    }
 }

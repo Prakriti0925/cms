@@ -73,6 +73,17 @@ class TemplateResolver
         }
 
         // 4. Global default
-        return $candidates->first(fn (TemplateAssignment $a): bool => $a->scope === 'global');
+        $resolved = $candidates->first(fn (TemplateAssignment $a): bool => $a->scope === 'global');
+
+        $filtered = app(\App\Extensions\HookRegistry::class)->applyFilters(
+            'cms.template.resolved',
+            $resolved,
+            $location,
+            $scope,
+            $targetId,
+            $slug,
+        );
+
+        return $filtered instanceof TemplateAssignment ? $filtered : null;
     }
 }
