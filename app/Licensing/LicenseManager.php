@@ -1,11 +1,15 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Licensing;
 
 use App\Core\Audit\AuditLogger;
+use App\Licensing\Enums\LicenseState;
 use App\Licensing\Models\LicenseCache;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
 
 class LicenseManager
 {
@@ -87,5 +91,24 @@ class LicenseManager
             'within_grace' => false,
             'license' => $license,
         ];
+    }
+
+    public function stateForProduct(string $productSlug): LicenseState
+    {
+        if (! Schema::hasTable('licenses')) {
+            return LicenseState::Expired;
+        }
+
+        $license = LicenseCache::query()->where('product_slug', $productSlug)->first();
+        if ($license === null) {
+            return LicenseState::Expired;
+        }
+
+        return $license->resolveState();
+    }
+
+    public function isProductEntitled(string $productSlug): bool
+    {
+        return in_array($this->stateForProduct($productSlug), [LicenseState::Active, LicenseState::Grace], true);
     }
 }
