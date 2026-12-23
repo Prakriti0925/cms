@@ -11,6 +11,8 @@ use App\PageBuilder\BrandKit;
 use App\PageBuilder\DocumentSchema;
 use App\PageBuilder\HtmlSanitizer;
 use App\PageBuilder\Models\BlockPreset;
+use App\PageBuilder\Models\GlobalClass;
+use App\PageBuilder\PageAssetCollector;
 use App\PageBuilder\PageHealthChecker;
 use App\PageBuilder\PageRenderer;
 use App\PageBuilder\PatternRegistry;
@@ -41,13 +43,21 @@ class VisualPageBuilder extends Page
 
     public string $viewport = 'desktop';
 
-    public string $mode = 'live';
+    public string $mode = 'edit';
 
     public string $sidebarTab = 'block';
 
+    public string $sidebarMode = 'elements';
+
+    public string $elementsTab = 'widgets';
+
     public string $leftTab = 'widgets';
 
-    public string $inspectorTab = 'content';
+    public string $inspectorTab = 'general';
+
+    public string $activeStyleState = 'normal';
+
+    public string $newClassName = '';
 
     public string $widgetSearch = '';
 
@@ -62,6 +72,12 @@ class VisualPageBuilder extends Page
     public string $metaTitle = '';
 
     public string $metaDescription = '';
+
+    public bool $hideHeader = false;
+
+    public bool $hideFooter = false;
+
+    public bool $hideAnnouncementBar = false;
 
     public bool $mediaModalOpen = false;
 
@@ -115,6 +131,9 @@ class VisualPageBuilder extends Page
             $this->pagePublishedAt = $record->published_at?->format('Y-m-d\TH:i');
             $this->metaTitle = (string) ($record->meta_title ?? '');
             $this->metaDescription = (string) ($record->meta_description ?? '');
+            $this->hideHeader = (bool) ($record->hide_header ?? false);
+            $this->hideFooter = (bool) ($record->hide_footer ?? false);
+            $this->hideAnnouncementBar = (bool) ($record->hide_announcement_bar ?? false);
             $document = is_array($record->document) ? $record->document : [];
             $this->schemaVersion = $schemaVersion
                 ?? (isset($document['schema_version']) && is_int($document['schema_version'])
@@ -228,6 +247,195 @@ class VisualPageBuilder extends Page
             blocks: $this->blocks,
             schemaVersion: $this->schemaVersion,
         );
+
+        $this->dispatchCanvasSync();
+    }
+
+    public function dispatchCanvasSync(): void
+    {
+        $collector = app(PageAssetCollector::class);
+        $collector->reset();
+        $html = $this->renderEditorCanvasHtml();
+
+        $this->dispatch(
+            'builder-canvas-sync',
+            html: $html,
+            css: $collector->compiledCss(),
+            selectedBlockId: $this->blocks[$this->selectedIndex]['id'] ?? null,
+            mode: $this->mode,
+        );
+    }
+
+    public function canManageCustomCode(): bool
+    {
+        return Auth::check() && Gate::allows('manageCustomCode', CmsPage::class);
+    }
+
+    public function saveCustomCss(int $blockIndex, string $css): void
+    {
+        Gate::authorize('manageCustomCode', CmsPage::class);
+
+        if (! isset($this->blocks[$blockIndex])) {
+            return;
+        }
+
+        $this->blocks[$blockIndex]['data']['custom_css'] = $css;
+        $this->pushHistory();
+    }
+
+    public function attachGlobalClass(int $blockIndex, string $slug): void
+    {
+        if (! isset($this->blocks[$blockIndex]) || ! preg_match('/^[a-z][a-z0-9-]*$/i', $slug)) {
+            return;
+        }
+
+        $current = is_array($this->blocks[$blockIndex]['global_classes'] ?? null)
+            ? $this->blocks[$blockIndex]['global_classes']
+            : [];
+
+        if (! in_array($slug, $current, true)) {
+            $current[] = $slug;
+            $this->blocks[$blockIndex]['global_classes'] = array_values($current);
+            $this->pushHistory();
+        }
+    }
+
+    public function detachGlobalClass(int $blockIndex, string $slug): void
+    {
+        if (! isset($this->blocks[$blockIndex])) {
+            return;
+        }
+
+        $current = is_array($this->blocks[$blockIndex]['global_classes'] ?? null)
+            ? $this->blocks[$blockIndex]['global_classes']
+            : [];
+
+        $this->blocks[$blockIndex]['global_classes'] = array_values(array_filter(
+            $current,
+            static fn (string $s): bool => $s !== $slug
+        ));
+        $this->pushHistory();
+    }
+
+    public function createAndAttachGlobalClass(int $blockIndex): void
+    {
+        $slug = Str::slug(trim($this->newClassName));
+        if ($slug === '' || ! isset($this->blocks[$blockIndex])) {
+            return;
+        }
+
+        GlobalClass::query()->firstOrCreate(
+            ['slug' => $slug],
+            ['name' => trim($this->newClassName), 'styles' => [], 'created_by' => Auth::id()]
+        );
+
+        $this->newClassName = '';
+        $this->attachGlobalClass($blockIndex, $slug);
+    }
+
+    /**
+     * @return array<int, array{id: int, name: string, slug: string}>
+     */
+    public function getGlobalClassesProperty(): array
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('global_classes')) {
+            return [];
+        }
+
+        return GlobalClass::query()
+            ->orderBy('name')
+            ->limit(50)
+            ->get()
+            ->map(fn (GlobalClass $gc): array => [
+                'id' => $gc->id,
+                'name' => $gc->name,
+                'slug' => $gc->slug,
+            ])
+            ->all();
+    }
+
+    public function renderEditorCanvasHtml(): string
+    {
+        return app(PageRenderer::class)->render($this->sanitizedDocument(), [
+            'page' => $this->record,
+            'editor_mode' => true,
+        ]);
+    }
+
+    public function setMode(string $mode): void
+    {
+        $this->mode = $mode === 'preview' ? 'preview' : 'edit';
+        $this->dispatchCanvasSync();
+    }
+
+    public function getCanvasUrlProperty(): string
+    {
+        if ($this->record !== null && $this->record->exists) {
+            return route('builder.canvas', ['page' => $this->record->getKey()]);
+        }
+
+        return route('builder.canvas.blank');
+    }
+
+    public function selectBlockById(string $blockId): void
+    {
+        foreach ($this->blocks as $idx => $block) {
+            if (($block['id'] ?? null) === $blockId) {
+                $this->selectedIndex = $idx;
+                $this->sidebarTab = 'block';
+                $this->dispatchCanvasSync();
+
+                return;
+            }
+        }
+    }
+
+    public function deleteBlockById(string $blockId): void
+    {
+        foreach ($this->blocks as $idx => $block) {
+            if (($block['id'] ?? null) === $blockId) {
+                $this->deleteBlockInTree($idx);
+
+                return;
+            }
+        }
+    }
+
+    public function duplicateBlockById(string $blockId): void
+    {
+        foreach ($this->blocks as $idx => $block) {
+            if (($block['id'] ?? null) === $blockId) {
+                $this->duplicateBlockInTree($idx);
+
+                return;
+            }
+        }
+    }
+
+    public function moveBlockById(string $blockId, int $delta): void
+    {
+        foreach ($this->blocks as $idx => $block) {
+            if (($block['id'] ?? null) === $blockId) {
+                $this->moveBlockInTree($idx, $idx + $delta);
+
+                return;
+            }
+        }
+    }
+
+    public function updateBlockFieldById(string $blockId, string $field, string $value): void
+    {
+        foreach ($this->blocks as $idx => $block) {
+            if (($block['id'] ?? null) === $blockId) {
+                if (! empty($block['preset_id']) && ($block['sync_mode'] ?? null) === BlockPreset::SYNC_LINKED) {
+                    return;
+                }
+
+                $this->updateBlockField($idx, $field, $value);
+
+                return;
+            }
+        }
     }
 
     public function undo(): void
@@ -600,6 +808,16 @@ class VisualPageBuilder extends Page
         return false;
     }
 
+    public function updatedInlineUpload(): void
+    {
+        if ($this->inlineUpload === null) {
+            return;
+        }
+
+        $this->uploadInlineImage($this->selectedIndex, $this->mediaTargetField ?: 'media_url');
+        $this->mediaModalOpen = false;
+    }
+
     public function uploadInlineImage(int $blockIndex, string $field = 'media_url'): void
     {
         if (! isset($this->blocks[$blockIndex]) || $this->inlineUpload === null) {
@@ -921,6 +1139,9 @@ class VisualPageBuilder extends Page
             'slug' => $this->pageSlug !== '' ? Str::slug($this->pageSlug) : $this->record->slug,
             'meta_title' => $this->metaTitle !== '' ? $this->metaTitle : null,
             'meta_description' => $this->metaDescription !== '' ? $this->metaDescription : null,
+            'hide_header' => $this->hideHeader,
+            'hide_footer' => $this->hideFooter,
+            'hide_announcement_bar' => $this->hideAnnouncementBar,
             'published_at' => $this->pagePublishedAt ?: $this->record->published_at,
         ];
 
@@ -960,6 +1181,9 @@ class VisualPageBuilder extends Page
             'slug' => $this->pageSlug !== '' ? Str::slug($this->pageSlug) : $this->record->slug,
             'meta_title' => $this->metaTitle !== '' ? $this->metaTitle : null,
             'meta_description' => $this->metaDescription !== '' ? $this->metaDescription : null,
+            'hide_header' => $this->hideHeader,
+            'hide_footer' => $this->hideFooter,
+            'hide_announcement_bar' => $this->hideAnnouncementBar,
             'document' => $sanitized,
             'schema_version' => $sanitized['schema_version'],
             'status' => CmsPage::STATUS_PUBLISHED,
