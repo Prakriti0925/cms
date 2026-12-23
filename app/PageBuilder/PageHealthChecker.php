@@ -10,7 +10,7 @@ class PageHealthChecker
      * @param  array<int, array<string, mixed>>  $blocks
      * @return array<int, array{level: string, code: string, message: string, block_index: ?int}>
      */
-    public function check(array $blocks, ?string $metaDescription = null): array
+    public function check(array $blocks, ?string $metaDescription = null, ?string $pageSlug = null): array
     {
         $issues = [];
 
@@ -32,11 +32,39 @@ class PageHealthChecker
         }
 
         $h1Count = 0;
+        $tocHeadingCount = 0;
+        $hasToc = false;
 
         foreach ($blocks as $idx => $block) {
             $type = (string) ($block['type'] ?? '');
             $data = is_array($block['data'] ?? null) ? $block['data'] : [];
             $style = is_array($data['style'] ?? null) ? $data['style'] : [];
+
+            if ($type === 'table_of_contents') {
+                $hasToc = true;
+            }
+
+            if ($type === 'heading' && in_array(strtolower((string) ($data['level'] ?? 'h2')), ['h2', 'h3', 'h4'], true)) {
+                $tocHeadingCount++;
+            }
+
+            if ($type === 'breadcrumbs' && $pageSlug === 'home') {
+                $issues[] = [
+                    'level' => 'warning',
+                    'code' => 'breadcrumbs_on_home',
+                    'message' => 'Breadcrumbs block #'.($idx + 1).' should not be placed on the home page.',
+                    'block_index' => $idx,
+                ];
+            }
+
+            if (in_array($type, ['map_embed', 'embed'], true) && trim((string) ($data['title'] ?? '')) === '') {
+                $issues[] = [
+                    'level' => 'warning',
+                    'code' => 'missing_embed_title',
+                    'message' => ucfirst($type).' block #'.($idx + 1).' is missing an accessible title attribute.',
+                    'block_index' => $idx,
+                ];
+            }
 
             if ($type === 'hero' || ($type === 'heading' && strtolower((string) ($data['level'] ?? 'h2')) === 'h1')) {
                 $h1Count++;
@@ -95,6 +123,15 @@ class PageHealthChecker
                     ];
                 }
             }
+        }
+
+        if ($hasToc && $tocHeadingCount < 2) {
+            $issues[] = [
+                'level' => 'warning',
+                'code' => 'toc_insufficient_headings',
+                'message' => 'Table of Contents requires at least 2 H2–H4 headings to be useful.',
+                'block_index' => null,
+            ];
         }
 
         if ($h1Count === 0) {

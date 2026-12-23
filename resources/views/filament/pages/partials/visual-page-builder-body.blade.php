@@ -19,6 +19,7 @@
 
 <div
     x-data="{
+        activeViewport: '{{ $viewport }}',
         leftDrawerOpen: false,
         leftDrawerTab: 'add',
         addSubTab: 'blocks',
@@ -27,6 +28,8 @@
         zoomOut: false,
         commandPaletteOpen: false,
         commandSearch: '',
+        libraryModalOpen: false,
+        libraryTab: 'blocks',
         dragging: null,
         dropIndex: null,
         openMenuId: null,
@@ -137,9 +140,7 @@
             @if (! $embedded)
                 <a href="{{ url('/admin/pages') }}" class="rounded border border-gray-200 px-2 py-1 text-xs font-medium hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800">&larr; Pages</a>
             @endif
-            <button type="button" @click="leftDrawerOpen && leftDrawerTab === 'add' ? leftDrawerOpen = false : openAdd('blocks')" :class="leftDrawerOpen && leftDrawerTab === 'add' ? 'bg-primary-600 text-white border-primary-600' : 'border-gray-200 dark:border-gray-700'" class="rounded border px-2.5 py-1 text-xs font-semibold">+ Add</button>
             <button type="button" @click="leftDrawerOpen && leftDrawerTab === 'outline' ? leftDrawerOpen = false : openOutline()" :class="leftDrawerOpen && leftDrawerTab === 'outline' ? 'bg-primary-600 text-white border-primary-600' : 'border-gray-200 dark:border-gray-700'" class="rounded border px-2 py-1 text-xs">Outline ({{ $blockCount }})</button>
-            <button type="button" @click="commandPaletteOpen = true" title="Command Palette (Ctrl+K)" class="rounded border border-gray-200 px-2 py-1 text-xs text-gray-500 hover:text-gray-800 dark:border-gray-700">Ctrl+K</button>
             <span class="hidden text-xs font-semibold sm:inline-block">{{ $pageTitle ?: ($record?->title ?? 'Untitled Page') }}</span>
             <span class="rounded bg-gray-100 px-2 py-0.5 text-[11px] dark:bg-gray-800">{{ $pageStatus }}</span>
             @if ($autosaveStatus !== '')
@@ -148,11 +149,47 @@
             <span x-show="copiedToast !== ''" x-text="copiedToast" x-cloak class="rounded bg-emerald-100 px-2 py-0.5 text-[11px] font-medium text-emerald-800"></span>
         </div>
 
-        {{-- Viewport Switcher --}}
-        <div class="flex items-center gap-1 rounded-md border border-gray-200 p-0.5 dark:border-gray-700">
-            <button type="button" wire:click="$set('viewport', 'desktop')" class="rounded px-2 py-0.5 text-xs {{ $viewport === 'desktop' ? 'bg-primary-600 text-white' : '' }}">Desktop</button>
-            <button type="button" wire:click="$set('viewport', 'tablet')" class="rounded px-2 py-0.5 text-xs {{ $viewport === 'tablet' ? 'bg-primary-600 text-white' : '' }}">Tablet</button>
-            <button type="button" wire:click="$set('viewport', 'mobile')" class="rounded px-2 py-0.5 text-xs {{ $viewport === 'mobile' ? 'bg-primary-600 text-white' : '' }}">Mobile</button>
+        {{-- Viewport Switcher + In-Builder Edit | Preview Toggle --}}
+        <div class="flex items-center gap-2">
+            <div class="flex items-center gap-1 rounded-md border border-gray-200 p-0.5 dark:border-gray-700">
+                <button
+                    type="button"
+                    wire:click="$set('viewport', 'desktop')"
+                    @click="activeViewport = 'desktop'"
+                    title="Desktop (1440px)"
+                    aria-label="Desktop viewport"
+                    :class="activeViewport === 'desktop' ? 'bg-primary-600 text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'"
+                    class="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium"
+                >
+                    <svg width="15" height="15" style="width: 15px; height: 15px; flex-shrink: 0;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+                </button>
+                <button
+                    type="button"
+                    wire:click="$set('viewport', 'tablet')"
+                    @click="activeViewport = 'tablet'"
+                    title="Tablet (768px)"
+                    aria-label="Tablet viewport"
+                    :class="activeViewport === 'tablet' ? 'bg-primary-600 text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'"
+                    class="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium"
+                >
+                    <svg width="15" height="15" style="width: 15px; height: 15px; flex-shrink: 0;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="18" y1="12" x2="18.01" y2="12"/></svg>
+                </button>
+                <button
+                    type="button"
+                    wire:click="$set('viewport', 'mobile')"
+                    @click="activeViewport = 'mobile'"
+                    title="Mobile (390px)"
+                    aria-label="Mobile viewport"
+                    :class="activeViewport === 'mobile' ? 'bg-primary-600 text-white' : 'text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800'"
+                    class="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium"
+                >
+                    <svg width="15" height="15" style="width: 15px; height: 15px; flex-shrink: 0;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="10" y1="18" x2="14" y2="18"/></svg>
+                </button>
+            </div>
+            <div class="flex items-center gap-1 rounded-md border border-gray-200 p-0.5 dark:border-gray-700">
+                <button type="button" wire:click="setMode('edit')" @click="if (window._prevDrawers) { leftDrawerOpen = window._prevDrawers.left; inspectorOpen = window._prevDrawers.right; }" class="rounded px-2 py-0.5 text-xs font-medium {{ $mode !== 'preview' ? 'bg-primary-600 text-white' : '' }}">Edit</button>
+                <button type="button" wire:click="setMode('preview')" @click="window._prevDrawers = { left: leftDrawerOpen, right: inspectorOpen }; leftDrawerOpen = false; inspectorOpen = false;" class="rounded px-2 py-0.5 text-xs font-medium {{ $mode === 'preview' ? 'bg-primary-600 text-white' : '' }}">Preview</button>
+            </div>
         </div>
 
         {{-- Actions --}}
@@ -161,11 +198,10 @@
             <button type="button" wire:click="redo" @disabled(! $canRedo) title="Redo (Ctrl+Shift+Z)" class="rounded border border-gray-200 px-2 py-1 text-xs disabled:opacity-40 dark:border-gray-700">Redo</button>
             <button type="button" @click="toggleFocus()" :class="focusMode ? 'bg-amber-100 text-amber-900 border-amber-300' : 'border-gray-200 dark:border-gray-700'" title="Focus Mode (Ctrl+\)" class="rounded border px-2 py-1 text-xs">Focus</button>
             <button type="button" @click="inspectorOpen = !inspectorOpen" :class="inspectorOpen ? 'bg-primary-600 text-white border-primary-600' : 'border-gray-200 dark:border-gray-700'" class="rounded border px-2 py-1 text-xs">Settings</button>
-            @if (! $embedded && $this->draftPreviewUrl)
-                <a href="{{ $this->draftPreviewUrl }}" target="_blank" rel="noopener noreferrer" class="rounded border border-gray-200 px-2 py-1 text-xs font-medium dark:border-gray-700">Preview &#8599;</a>
+            @if ($this->draftPreviewUrl)
                 <button type="button" @click="copyReviewLink('{{ $this->draftPreviewUrl }}')" class="rounded border border-gray-200 px-2 py-1 text-xs dark:border-gray-700" title="Copy 24h Signed Draft Preview Link">Share</button>
             @endif
-            @if (! $embedded)
+            @if ($record && $record->exists)
                 <x-filament::button size="xs" color="gray" wire:click="saveDraft">Save Draft</x-filament::button>
                 <x-filament::button size="xs" wire:click="openPublishChecklist">Publish</x-filament::button>
             @endif
@@ -188,12 +224,12 @@
                 <button type="button" @click="leftDrawerOpen = false; zoomOut = false" class="text-xs text-gray-400 hover:text-gray-700">&times;</button>
             </div>
 
-            {{-- Add Tab --}}
+            {{-- Add Tab: Widgets | Components | Globals --}}
             <div x-show="leftDrawerTab === 'add'" class="space-y-3">
                 <div class="flex gap-1 text-[11px]">
-                    <button type="button" @click="addSubTab = 'blocks'; zoomOut = false" :class="addSubTab === 'blocks' ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-800'" class="rounded px-2 py-0.5 font-medium">Blocks</button>
-                    <button type="button" @click="addSubTab = 'patterns'; zoomOut = true" :class="addSubTab === 'patterns' ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-800'" class="rounded px-2 py-0.5 font-medium">Patterns</button>
-                    <button type="button" @click="addSubTab = 'presets'; zoomOut = false" :class="addSubTab === 'presets' ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-800'" class="rounded px-2 py-0.5 font-medium">Presets</button>
+                    <button type="button" @click="addSubTab = 'blocks'; zoomOut = false" :class="addSubTab === 'blocks' ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-800'" class="rounded px-2 py-0.5 font-medium">Widgets</button>
+                    <button type="button" @click="addSubTab = 'patterns'; zoomOut = true" :class="addSubTab === 'patterns' ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-800'" class="rounded px-2 py-0.5 font-medium">Components</button>
+                    <button type="button" @click="addSubTab = 'presets'; zoomOut = false" :class="addSubTab === 'presets' ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-800'" class="rounded px-2 py-0.5 font-medium">Globals</button>
                 </div>
 
                 {{-- Blocks Sub-Tab --}}
@@ -321,268 +357,145 @@
             </div>
         </aside>
 
-        {{-- Center Live Canvas (80-100% width by default) --}}
+        {{-- Center Live Theme Iframe Canvas (80-100% width by default) --}}
         <main
-            class="min-w-0 flex-1 overflow-auto rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-950"
-            @click.self="inspectorOpen = false; openMenuId = null"
-            @dragover.prevent
-            @drop.prevent="if (dragging) handleDrop({{ $blockCount }})"
+            class="relative min-w-0 flex-1 overflow-auto rounded-lg border border-gray-200 bg-gray-100 p-4 dark:border-gray-700 dark:bg-gray-950"
+            x-data="{
+                frameWidth: {{ $viewport === 'mobile' ? 390 : ($viewport === 'tablet' ? 768 : 1440) }},
+                containerWidth: 1000,
+                init() {
+                    const ro = new ResizeObserver((entries) => {
+                        if (entries[0]) this.containerWidth = Math.max(320, entries[0].contentRect.width - 32);
+                    });
+                    ro.observe(this.$el);
+
+                    window.addEventListener('message', (event) => {
+                        const iframe = this.$refs.canvasFrame;
+                        if (!iframe || event.origin !== window.location.origin || event.source !== iframe.contentWindow) return;
+                        const msg = event.data;
+                        if (!msg || msg.channel !== 'cms-builder') return;
+
+                        if (msg.type === 'ready') {
+                            $wire.dispatchCanvasSync();
+                        } else if (msg.type === 'select-block' && msg.payload?.blockId) {
+                            $wire.selectBlockById(msg.payload.blockId);
+                            inspectorOpen = true;
+                        } else if (msg.type === 'clear-selection') {
+                            inspectorOpen = false;
+                        } else if (msg.type === 'update-field' && msg.payload?.blockId) {
+                            $wire.updateBlockFieldById(msg.payload.blockId, msg.payload.field, msg.payload.value ?? '');
+                        } else if (msg.type === 'open-media' && msg.payload?.blockId) {
+                            $wire.selectBlockById(msg.payload.blockId);
+                            $wire.openMediaModal(msg.payload.field || 'media_url');
+                        } else if (msg.type === 'delete-block' && msg.payload?.blockId) {
+                            $wire.deleteBlockById(msg.payload.blockId);
+                        } else if (msg.type === 'duplicate-block' && msg.payload?.blockId) {
+                            $wire.duplicateBlockById(msg.payload.blockId);
+                        } else if (msg.type === 'move-block' && msg.payload?.blockId) {
+                            $wire.moveBlockById(msg.payload.blockId, Number(msg.payload.delta || 0));
+                        } else if (msg.type === 'reorder-block' && msg.payload?.blockId) {
+                            $wire.sortBlock(msg.payload.blockId, Number(msg.payload.position ?? 0));
+                        } else if (msg.type === 'open-add') {
+                            if (msg.payload?.tab === 'library') {
+                                libraryModalOpen = true;
+                            } else {
+                                openAdd(msg.payload?.tab || 'blocks');
+                            }
+                        } else if (msg.type === 'shortcut') {
+                            const act = msg.payload?.action;
+                            if (act === 'save') $wire.saveDraft();
+                            else if (act === 'command-palette') commandPaletteOpen = !commandPaletteOpen;
+                            else if (act === 'focus-mode') toggleFocus();
+                            else if (act === 'escape') { commandPaletteOpen = false; inspectorOpen = false; }
+                            else if (act === 'undo') $wire.undo();
+                            else if (act === 'redo') $wire.redo();
+                        }
+                    });
+
+                    Livewire.on('builder-canvas-sync', (payload) => {
+                        const iframe = this.$refs.canvasFrame;
+                        if (!iframe || !iframe.contentWindow) return;
+                        const data = Array.isArray(payload) ? (payload[0] || {}) : (payload || {});
+                        iframe.contentWindow.postMessage({
+                            channel: 'cms-builder',
+                            type: 'sync',
+                            payload: data,
+                        }, window.location.origin);
+                    });
+                },
+                targetWidth() {
+                    return activeViewport === 'mobile' ? 390 : (activeViewport === 'tablet' ? 768 : 1440);
+                },
+                scaleFactor() {
+                    const target = this.targetWidth();
+                    const base = Math.min(1, this.containerWidth / target);
+                    return zoomOut ? base * 0.75 : base;
+                },
+                handleCanvasDrop(event) {
+                    if (!dragging) return;
+                    const iframe = this.$refs.canvasFrame;
+                    let position = Array.isArray($wire.blocks) ? $wire.blocks.length : 0;
+                    if (iframe && iframe.contentDocument) {
+                        const rect = iframe.getBoundingClientRect();
+                        const scale = this.scaleFactor();
+                        const x = (event.clientX - rect.left) / scale;
+                        const y = (event.clientY - rect.top) / scale;
+                        const hit = iframe.contentDocument.elementFromPoint(x, y);
+                        const colSlot = hit && hit.closest('[data-cms-column-slot]');
+                        if (colSlot && dragging.kind === 'widget') {
+                            const parts = colSlot.getAttribute('data-cms-column-slot').split(':');
+                            const parentBlock = Array.from(iframe.contentDocument.querySelectorAll('[data-cms-block-id]')).find((el) => el.getAttribute('data-cms-block-id') === parts[0]);
+                            if (parentBlock) {
+                                const pIdx = Number(parentBlock.getAttribute('data-cms-block-index'));
+                                $wire.addColumnBlock(pIdx, Number(parts[1] || 0), dragging.value);
+                                endDrag();
+                                return;
+                            }
+                        }
+                        const blockEl = hit && hit.closest('[data-cms-block-id]');
+                        if (blockEl) {
+                            position = Number(blockEl.getAttribute('data-cms-block-index')) + 1;
+                        }
+                    }
+                    handleDrop(position);
+                }
+            }"
         >
-            <div
-                class="mx-auto rounded-lg border border-gray-200 bg-white p-5 shadow-sm transition-all dark:border-gray-800 dark:bg-gray-900"
-                style="max-width: {{ $this->viewportWidth() }};"
-                :style="zoomOut ? 'transform: scale(0.75); transform-origin: top center;' : ''"
-            >
-                {{-- Inline Page Title (hidden when embedded in PageForm) --}}
-                @if (! $embedded)
-                    <div class="mb-4 border-b border-gray-100 pb-3 dark:border-gray-800">
-                        <input
-                            type="text"
-                            wire:model.blur="pageTitle"
-                            placeholder="Add title"
-                            class="w-full border-0 bg-transparent p-0 text-3xl font-bold tracking-tight focus:ring-0 dark:text-white"
-                        />
+            {{-- Inline Page Title (standalone only) --}}
+            @if (! $embedded)
+                <div class="mx-auto mb-3 max-w-4xl">
+                    <input
+                        type="text"
+                        wire:model.blur="pageTitle"
+                        placeholder="Add title"
+                        class="w-full rounded-md border border-gray-200 bg-white px-3 py-1.5 text-lg font-bold tracking-tight dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+                    />
+                </div>
+            @endif
+
+            {{-- Scaled Real-Theme Iframe Viewport --}}
+            <div class="mx-auto overflow-hidden rounded-lg border border-gray-300 bg-white shadow-md transition-all dark:border-gray-700"
+                 :style="'position: relative; width: ' + Math.round(targetWidth() * scaleFactor()) + 'px; height: 72vh;'">
+                <iframe
+                    x-ref="canvasFrame"
+                    wire:ignore
+                    src="{{ $this->canvasUrl }}"
+                    title="Visual Page Builder Live Theme Canvas"
+                    class="border-0 bg-white"
+                    :style="'width: ' + targetWidth() + 'px; height: ' + (72 / scaleFactor()) + 'vh; transform: scale(' + scaleFactor() + '); transform-origin: top left;'"
+                ></iframe>
+
+                {{-- Transparent drag-capture overlay active ONLY while dragging from Add drawer --}}
+                <div
+                    x-show="dragging !== null"
+                    x-cloak
+                    @dragover.prevent
+                    @drop.prevent="handleCanvasDrop($event)"
+                    style="position: absolute; inset: 0; z-index: 50; border: 2px dashed #2563eb; background: rgba(37, 99, 235, 0.08);"
+                >
+                    <div style="display: flex; align-items: flex-end; justify-content: center; width: 100%; height: 100%; padding-bottom: 1.5rem; pointer-events: none;">
+                        <span style="border-radius: 9999px; background: #2563eb; color: #fff; padding: 0.35rem 0.9rem; font-size: 0.75rem; font-weight: 600; box-shadow: 0 2px 8px rgba(0,0,0,0.2);">Drop anywhere on the page to insert</span>
                     </div>
-                @endif
-
-                {{-- Empty Canvas Starter Cards --}}
-                @if ($blockCount === 0)
-                    <div
-                        class="rounded-xl border-2 border-dashed border-gray-300 p-8 text-center dark:border-gray-700"
-                        @dragover.prevent="dropIndex = 0"
-                        @dragleave="dropIndex = null"
-                        @drop.prevent="handleDrop(0)"
-                    >
-                        <h3 class="text-base font-semibold">Start building your page</h3>
-                        <p class="mt-1 text-xs text-gray-500">Pick a starter pattern below, drag a block from + Add, or press Ctrl+K.</p>
-                        <div class="mt-4 grid gap-2 sm:grid-cols-3">
-                            @foreach (array_slice($this->availablePatterns, 0, 3) as $starter)
-                                <button
-                                    type="button"
-                                    wire:click="insertPattern('{{ $starter['key'] }}')"
-                                    class="rounded-lg border border-gray-200 bg-white p-3 text-left text-xs shadow-sm hover:border-primary-500 dark:border-gray-700 dark:bg-gray-800"
-                                >
-                                    <div class="font-semibold">{{ $starter['label'] }}</div>
-                                    <div class="mt-0.5 text-[11px] text-gray-500">{{ $starter['description'] ?? '' }}</div>
-                                </button>
-                            @endforeach
-                        </div>
-                        <div class="mt-4 flex justify-center gap-2">
-                            <button type="button" @click="openAdd('blocks')" class="rounded bg-primary-600 px-3 py-1.5 text-xs font-medium text-white">+ Add First Block</button>
-                            <button type="button" @click="pasteBlockFromClipboard(0)" class="rounded border border-gray-300 px-3 py-1.5 text-xs">Paste Block</button>
-                        </div>
-                    </div>
-                @endif
-
-                {{-- Canvas Blocks --}}
-                <div class="space-y-3" wire:sort="sortBlock">
-                    @foreach ($blocks as $index => $block)
-                        @php
-                            $blockId = (string) ($block['id'] ?? $index);
-                            $bType = (string) ($block['type'] ?? 'block');
-                            $bLinked = ! empty($block['preset_id']) && ($block['sync_mode'] ?? null) === \App\PageBuilder\Models\BlockPreset::SYNC_LINKED;
-                            $bLocked = ! empty($block['locks']['move']) || ! empty($block['locks']['delete']) || ! empty($block['locks']['content_only']);
-                            $missingAlt = $bType === 'image' && trim((string) data_get($block, 'data.alt', '')) === '';
-                            $emptyImage = $bType === 'image' && trim((string) data_get($block, 'data.media_url', '')) === '';
-                            $customActions = $this->blockActionsFor($bType);
-                        @endphp
-
-                        {{-- Drop zone before block --}}
-                        <div
-                            x-show="dragging !== null"
-                            x-cloak
-                            @dragover.prevent.stop="dropIndex = {{ $index }}"
-                            @dragleave="dropIndex = null"
-                            @drop.prevent.stop="handleDrop({{ $index }})"
-                            :style="dropIndex === {{ $index }} ? 'min-height: 40px; border-color: #f59e0b; background: rgba(245,158,11,0.12);' : 'min-height: 20px; border-color: rgba(156,163,175,0.4);'"
-                            class="flex items-center justify-center rounded border-2 border-dashed text-[11px] font-medium text-amber-500 transition-all"
-                        >
-                            <span x-show="dropIndex === {{ $index }}">Drop here to insert</span>
-                        </div>
-
-                        <div
-                            wire:key="canvas-block-{{ $blockId }}"
-                            wire:sort:item="{{ $blockId }}"
-                            wire:click="selectBlock({{ $index }})"
-                            @click="inspectorOpen = true"
-                            @dragover.prevent="if (dragging) dropIndex = {{ $index + 1 }}"
-                            @drop.prevent.stop="if (dragging) handleDrop({{ $index + 1 }})"
-                            class="group relative cursor-pointer rounded-lg border p-3 transition {{ $selectedIndex === $index ? ($bLinked ? 'border-purple-500 ring-2 ring-purple-300' : 'border-primary-500 ring-2 ring-primary-200') : 'border-gray-200 hover:border-gray-400 dark:border-gray-700' }}"
-                        >
-                            {{-- Deduplicated Block Header Bar --}}
-                            <div class="mb-2 flex items-center justify-between text-[11px] text-gray-500">
-                                <div class="flex items-center gap-1.5">
-                                    <span wire:sort:handle @click.stop class="cursor-grab text-gray-400" title="Drag to reorder">&#8942;&#8942;</span>
-                                    <span class="font-semibold uppercase tracking-wide">{{ $bType }}</span>
-                                    @if ($bLinked)
-                                        <span class="rounded bg-purple-100 px-1.5 py-0.5 text-[10px] font-medium text-purple-700">Linked Preset</span>
-                                    @endif
-                                    @if ($bLocked)
-                                        <span class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">Locked</span>
-                                    @endif
-                                    @if ($missingAlt)
-                                        <span class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800" title="Add alt text in Inspector for accessibility">Missing alt</span>
-                                    @endif
-                                </div>
-
-                                <div class="relative flex items-center gap-1" @click.stop>
-                                    <button type="button" wire:click="moveBlock({{ $index }}, {{ max(0, $index - 1) }})" class="rounded border px-1.5 py-0.5 hover:bg-gray-100 dark:hover:bg-gray-800" title="Move Up">&uarr;</button>
-                                    <button type="button" wire:click="moveBlock({{ $index }}, {{ min($blockCount - 1, $index + 1) }})" class="rounded border px-1.5 py-0.5 hover:bg-gray-100 dark:hover:bg-gray-800" title="Move Down">&darr;</button>
-                                    <button type="button" @click="openMenuId = openMenuId === '{{ $blockId }}' ? null : '{{ $blockId }}'" class="rounded border px-1.5 py-0.5 font-bold hover:bg-gray-100 dark:hover:bg-gray-800" title="More actions">&hellip;</button>
-
-                                    {{-- Overflow Menu --}}
-                                    <div
-                                        x-show="openMenuId === '{{ $blockId }}'"
-                                        x-cloak
-                                        @click.outside="openMenuId = null"
-                                        class="absolute right-0 top-7 z-30 w-44 rounded-md border border-gray-200 bg-white py-1 text-xs shadow-lg dark:border-gray-700 dark:bg-gray-800"
-                                    >
-                                        <button type="button" wire:click="duplicateBlock({{ $index }})" @click="openMenuId = null" class="block w-full px-3 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-700">Duplicate</button>
-                                        <button type="button" @click="copyBlockToClipboard(@js($block)); openMenuId = null" class="block w-full px-3 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-700">Copy Block</button>
-                                        <button type="button" @click="pasteBlockFromClipboard({{ $index + 1 }}); openMenuId = null" class="block w-full px-3 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-700">Paste Below</button>
-                                        <button type="button" @click="copyStyleToClipboard(@js($block['data']['style'] ?? [])); openMenuId = null" class="block w-full px-3 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-700">Copy Style</button>
-                                        <button type="button" @click="pasteStyleFromClipboard({{ $index }}); openMenuId = null" class="block w-full px-3 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-700">Paste Style</button>
-                                        <button type="button" wire:click="saveBlockAsPreset({{ $index }})" @click="openMenuId = null" class="block w-full px-3 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-700">Save as Preset</button>
-                                        @foreach ($customActions as $act)
-                                            <button type="button" wire:click="{{ $act['action'] }}({{ $index }})" @click="openMenuId = null" class="block w-full px-3 py-1.5 text-left hover:bg-gray-100 dark:hover:bg-gray-700">{{ $act['label'] }}</button>
-                                        @endforeach
-                                        <hr class="my-1 border-gray-200 dark:border-gray-700">
-                                        <button type="button" wire:click="deleteBlock({{ $index }})" @click="openMenuId = null" class="block w-full px-3 py-1.5 text-left text-danger-600 hover:bg-danger-50 dark:hover:bg-danger-950/30">Delete</button>
-                                    </div>
-                                </div>
-                            </div>
-
-                            {{-- Empty Image Interactive Dropzone --}}
-                            @if ($emptyImage)
-                                <div class="rounded-lg border-2 border-dashed border-gray-300 p-6 text-center dark:border-gray-600" @click.stop>
-                                    <p class="text-xs font-medium text-gray-600 dark:text-gray-300">Drop or upload an image, or pick from Media Library</p>
-                                    <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
-                                        <label class="cursor-pointer rounded bg-primary-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-primary-500">
-                                            Upload Image
-                                            <input type="file" accept="image/*" wire:model="inlineUpload" wire:change="uploadInlineImage({{ $index }}, 'media_url')" style="display: none;" />
-                                        </label>
-                                        <button type="button" wire:click="selectBlock({{ $index }}); openMediaModal('media_url')" class="rounded border border-gray-400 px-3 py-1.5 text-xs text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-800">Media Library</button>
-                                    </div>
-                                </div>
-                            @elseif ($bType === 'heading')
-                                @php
-                                    $hLevel = in_array(data_get($block, 'data.level', 'h2'), ['h1', 'h2', 'h3', 'h4'], true) ? data_get($block, 'data.level', 'h2') : 'h2';
-                                @endphp
-                                <div
-                                    contenteditable="true"
-                                    @click.stop
-                                    @mousedown.stop
-                                    @blur="$wire.updateBlockField({{ $index }}, 'heading', $el.innerText)"
-                                    class="cursor-text rounded px-1 py-0.5 font-bold outline-none focus:ring-1 focus:ring-primary-400 {{ $hLevel === 'h1' ? 'text-3xl' : ($hLevel === 'h2' ? 'text-2xl' : 'text-xl') }}"
-                                    style="text-align: {{ data_get($block, 'data.style.alignment', 'left') }}; color: {{ data_get($block, 'data.style.text_color', 'inherit') }};"
-                                >{{ data_get($block, 'data.heading', 'New Heading') }}</div>
-                            @elseif ($bType === 'text')
-                                <div class="space-y-1.5" style="text-align: {{ data_get($block, 'data.style.alignment', 'left') }}; color: {{ data_get($block, 'data.style.text_color', 'inherit') }};">
-                                    @if (filled(data_get($block, 'data.heading')))
-                                        <div
-                                            contenteditable="true"
-                                            @click.stop
-                                            @mousedown.stop
-                                            @blur="$wire.updateBlockField({{ $index }}, 'heading', $el.innerText)"
-                                            class="cursor-text rounded px-1 text-lg font-semibold outline-none focus:ring-1 focus:ring-primary-400"
-                                        >{{ data_get($block, 'data.heading') }}</div>
-                                    @endif
-                                    <div
-                                        contenteditable="true"
-                                        @click.stop
-                                        @mousedown.stop
-                                        @blur="$wire.updateBlockField({{ $index }}, 'body', $el.innerHTML)"
-                                        class="prose prose-sm max-w-none cursor-text rounded px-1 py-0.5 outline-none focus:ring-1 focus:ring-primary-400 dark:prose-invert"
-                                    >{!! \App\Filament\Pages\VisualPageBuilder::sanitizeRichText(data_get($block, 'data.body', 'Click to edit text...')) !!}</div>
-                                </div>
-                            @elseif ($bType === 'hero')
-                                <div class="space-y-2 rounded-lg p-4" style="background-color: {{ data_get($block, 'data.style.bg_color', 'transparent') }}; color: {{ data_get($block, 'data.style.text_color', 'inherit') }}; text-align: {{ data_get($block, 'data.style.alignment', 'left') }};">
-                                    <div
-                                        contenteditable="true"
-                                        @click.stop
-                                        @mousedown.stop
-                                        @blur="$wire.updateBlockField({{ $index }}, 'eyebrow', $el.innerText)"
-                                        class="cursor-text rounded px-1 text-xs font-semibold uppercase tracking-wider text-primary-600 outline-none focus:ring-1 focus:ring-primary-400"
-                                    >{{ data_get($block, 'data.eyebrow', 'Eyebrow') }}</div>
-                                    <div
-                                        contenteditable="true"
-                                        @click.stop
-                                        @mousedown.stop
-                                        @blur="$wire.updateBlockField({{ $index }}, 'heading', $el.innerText)"
-                                        class="cursor-text rounded px-1 text-3xl font-bold outline-none focus:ring-1 focus:ring-primary-400"
-                                    >{{ data_get($block, 'data.heading', 'Hero Heading') }}</div>
-                                    <div
-                                        contenteditable="true"
-                                        @click.stop
-                                        @mousedown.stop
-                                        @blur="$wire.updateBlockField({{ $index }}, 'subheading', $el.innerText)"
-                                        class="cursor-text rounded px-1 text-sm text-gray-600 outline-none focus:ring-1 focus:ring-primary-400 dark:text-gray-300"
-                                    >{{ data_get($block, 'data.subheading', 'Click to edit subheading...') }}</div>
-                                </div>
-                            @elseif ($bType === 'quote')
-                                <blockquote class="space-y-1 border-l-4 border-primary-500 pl-4 italic">
-                                    <div
-                                        contenteditable="true"
-                                        @click.stop
-                                        @mousedown.stop
-                                        @blur="$wire.updateBlockField({{ $index }}, 'quote', $el.innerText)"
-                                        class="cursor-text rounded px-1 outline-none focus:ring-1 focus:ring-primary-400"
-                                    >{{ data_get($block, 'data.quote', 'Click to edit quote...') }}</div>
-                                    <footer
-                                        contenteditable="true"
-                                        @click.stop
-                                        @mousedown.stop
-                                        @blur="$wire.updateBlockField({{ $index }}, 'citation', $el.innerText)"
-                                        class="cursor-text rounded px-1 text-xs not-italic text-gray-500 outline-none focus:ring-1 focus:ring-primary-400"
-                                    >{{ data_get($block, 'data.citation', 'Citation') }}</footer>
-                                </blockquote>
-                            @elseif ($bType === 'cta')
-                                <div class="space-y-2 rounded-lg border border-gray-200 p-4 dark:border-gray-700" style="text-align: {{ data_get($block, 'data.style.alignment', 'center') }};">
-                                    <div
-                                        contenteditable="true"
-                                        @click.stop
-                                        @mousedown.stop
-                                        @blur="$wire.updateBlockField({{ $index }}, 'heading', $el.innerText)"
-                                        class="cursor-text rounded px-1 text-xl font-bold outline-none focus:ring-1 focus:ring-primary-400"
-                                    >{{ data_get($block, 'data.heading', 'Call to Action') }}</div>
-                                    <div
-                                        contenteditable="true"
-                                        @click.stop
-                                        @mousedown.stop
-                                        @blur="$wire.updateBlockField({{ $index }}, 'description', $el.innerText)"
-                                        class="cursor-text rounded px-1 text-sm text-gray-600 outline-none focus:ring-1 focus:ring-primary-400 dark:text-gray-300"
-                                    >{{ data_get($block, 'data.description', 'Click to edit description...') }}</div>
-                                    <span
-                                        contenteditable="true"
-                                        @click.stop
-                                        @mousedown.stop
-                                        @blur="$wire.updateBlockField({{ $index }}, 'button_label', $el.innerText)"
-                                        class="inline-block cursor-text rounded bg-primary-600 px-4 py-1.5 text-xs font-semibold text-white outline-none focus:ring-2 focus:ring-primary-400"
-                                    >{{ data_get($block, 'data.button_label', 'Get Started') }}</span>
-                                </div>
-                            @else
-                                {{-- Rendered Block Preview --}}
-                                <div class="cms-canvas-preview">
-                                    {!! $this->renderSingleBlock($index) !!}
-                                </div>
-                            @endif
-                        </div>
-                    @endforeach
-
-                    {{-- Trailing drop zone --}}
-                    @if ($blockCount > 0)
-                        <div
-                            x-show="dragging !== null"
-                            x-cloak
-                            @dragover.prevent.stop="dropIndex = {{ $blockCount }}"
-                            @dragleave="dropIndex = null"
-                            @drop.prevent.stop="handleDrop({{ $blockCount }})"
-                            :style="dropIndex === {{ $blockCount }} ? 'min-height: 48px; border-color: #f59e0b; background: rgba(245,158,11,0.12);' : 'min-height: 32px; border-color: rgba(156,163,175,0.4);'"
-                            class="flex items-center justify-center rounded border-2 border-dashed text-xs font-medium text-amber-500 transition-all"
-                        >
-                            Drop here to append to page
-                        </div>
-                    @endif
                 </div>
             </div>
         </main>
@@ -595,16 +508,16 @@
         >
             <div class="flex items-center justify-between border-b border-gray-200 pb-2 dark:border-gray-700">
                 <div class="flex gap-1 text-xs">
-                    @if (! $embedded)
+                    @if ($record && $record->exists)
                         <button type="button" wire:click="$set('sidebarTab', 'page')" class="rounded px-2 py-1 font-medium {{ $sidebarTab === 'page' ? 'bg-primary-600 text-white' : '' }}">Page</button>
                     @endif
-                    <button type="button" wire:click="$set('sidebarTab', 'block')" class="rounded px-2 py-1 font-medium {{ $sidebarTab === 'block' || $embedded ? 'bg-primary-600 text-white' : '' }}">Block</button>
+                    <button type="button" wire:click="$set('sidebarTab', 'block')" class="rounded px-2 py-1 font-medium {{ $sidebarTab === 'block' || ! ($record && $record->exists) ? 'bg-primary-600 text-white' : '' }}">Block</button>
                 </div>
                 <button type="button" @click="inspectorOpen = false" class="text-xs text-gray-400 hover:text-gray-700">&times;</button>
             </div>
 
-            {{-- Page Settings Tab (standalone only) --}}
-            @if (! $embedded && $sidebarTab === 'page')
+            {{-- Page Settings Tab --}}
+            @if ($record && $record->exists && $sidebarTab === 'page')
                 <div class="max-h-[65vh] space-y-3 overflow-y-auto pr-1 text-xs">
                     <div>
                         <label class="font-medium">Slug</label>
@@ -626,6 +539,21 @@
                         <label class="font-medium">SEO Meta Description</label>
                         <textarea rows="3" wire:model.blur="metaDescription" class="mt-1 w-full rounded border-gray-300 text-xs dark:bg-gray-800"></textarea>
                     </div>
+                    <div class="space-y-1.5 border-t border-gray-200 pt-2 dark:border-gray-700">
+                        <h4 class="font-semibold">Page Chrome Toggles</h4>
+                        <label class="flex items-center gap-2">
+                            <input type="checkbox" wire:model.live="hideHeader" class="rounded border-gray-300" />
+                            <span>Hide Global Header</span>
+                        </label>
+                        <label class="flex items-center gap-2">
+                            <input type="checkbox" wire:model.live="hideFooter" class="rounded border-gray-300" />
+                            <span>Hide Global Footer</span>
+                        </label>
+                        <label class="flex items-center gap-2">
+                            <input type="checkbox" wire:model.live="hideAnnouncementBar" class="rounded border-gray-300" />
+                            <span>Hide Announcement Bar</span>
+                        </label>
+                    </div>
                     @if (count($this->revisions) > 0)
                         <div class="border-t border-gray-200 pt-2 dark:border-gray-700">
                             <h4 class="mb-1.5 font-semibold">Revisions</h4>
@@ -641,11 +569,11 @@
                     @endif
                 </div>
             @elseif ($hasSelected)
-                {{-- Block Inspector Sub-Tabs --}}
+                {{-- Block Inspector Sub-Tabs: General | Style | Interactions --}}
                 <div class="flex gap-1 text-[11px]">
-                    <button type="button" wire:click="$set('inspectorTab', 'content')" class="rounded px-2 py-0.5 {{ $inspectorTab === 'content' ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-800' }}">Content</button>
+                    <button type="button" wire:click="$set('inspectorTab', 'general')" class="rounded px-2 py-0.5 {{ in_array($inspectorTab, ['general', 'content'], true) ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-800' }}">General</button>
                     <button type="button" wire:click="$set('inspectorTab', 'style')" class="rounded px-2 py-0.5 {{ $inspectorTab === 'style' ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-800' }}">Style</button>
-                    <button type="button" wire:click="$set('inspectorTab', 'advanced')" class="rounded px-2 py-0.5 {{ $inspectorTab === 'advanced' ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-800' }}">Advanced</button>
+                    <button type="button" wire:click="$set('inspectorTab', 'interactions')" class="rounded px-2 py-0.5 {{ in_array($inspectorTab, ['interactions', 'advanced'], true) ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900' : 'bg-gray-100 dark:bg-gray-800' }}">Interactions</button>
                 </div>
 
                 @if ($isLinkedPreset)
@@ -656,8 +584,8 @@
                 @endif
 
                 <div class="max-h-[60vh] space-y-3 overflow-y-auto pr-1 text-xs">
-                    {{-- Content Tab --}}
-                    @if ($inspectorTab === 'content')
+                    {{-- General Tab --}}
+                    @if (in_array($inspectorTab, ['general', 'content'], true))
                         @foreach ($this->selectedInspectorFields as $field)
                             @php
                                 $fName = $field['name'];
@@ -676,9 +604,15 @@
                                         @endforeach
                                     </select>
                                 @elseif ($fType === 'media')
-                                    <div class="mt-1 flex gap-1">
-                                        <input type="text" wire:model.blur="{{ $wirePath }}" wire:change="commitInspectorChange" class="w-full rounded border-gray-300 text-xs dark:bg-gray-800" />
-                                        <button type="button" wire:click="openMediaModal('{{ $fName }}')" class="shrink-0 rounded border px-2 py-1 text-xs">Pick</button>
+                                    <div class="mt-1 space-y-1.5">
+                                        <div class="flex gap-1">
+                                            <input type="text" wire:model.blur="{{ $wirePath }}" wire:change="commitInspectorChange" placeholder="https://... or /storage/..." class="w-full rounded border-gray-300 text-xs dark:bg-gray-800" />
+                                            <button type="button" wire:click="openMediaModal('{{ $fName }}')" class="shrink-0 rounded border border-gray-300 px-2 py-1 text-xs dark:border-gray-600">Library</button>
+                                        </div>
+                                        <label class="inline-flex cursor-pointer items-center gap-1 rounded bg-primary-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-primary-500">
+                                            <span>Upload Image</span>
+                                            <input type="file" accept="image/*" wire:model="inlineUpload" wire:click="$set('mediaTargetField', '{{ $fName }}')" style="display: none;" />
+                                        </label>
                                     </div>
                                 @elseif ($fType === 'toggle')
                                     <label class="mt-1 flex items-center gap-2">
@@ -692,59 +626,236 @@
                         @endforeach
                     @endif
 
-                    {{-- Style Tab (Visual Pills + BrandKit Swatches) --}}
+                    {{-- Style Tab (Classes Bar + States + 9 CSS-First Accordions) --}}
                     @if ($inspectorTab === 'style')
-                        <div>
-                            <label class="font-medium">Alignment</label>
-                            <div class="mt-1 grid grid-cols-3 gap-1">
-                                @foreach (['left' => 'Left', 'center' => 'Center', 'right' => 'Right'] as $alVal => $alLbl)
-                                    <button type="button" wire:click="$set('blocks.{{ $selectedIndex }}.data.style.alignment', '{{ $alVal }}'); commitInspectorChange()" class="rounded border py-1 text-center {{ data_get($selectedBlock, 'data.style.alignment', 'left') === $alVal ? 'border-primary-600 bg-primary-600 font-semibold text-white' : 'border-gray-200 dark:border-gray-700' }}">{{ $alLbl }}</button>
+                        @php
+                            $attachedClasses = is_array($selectedBlock['global_classes'] ?? null) ? $selectedBlock['global_classes'] : [];
+                            $activeBp = $viewport === 'mobile' ? 'mobile' : ($viewport === 'tablet' ? 'tablet' : 'base');
+                            $activeSt = in_array($activeStyleState, ['normal', 'hover', 'focus', 'active'], true) ? $activeStyleState : 'normal';
+                            $stBase = "blocks.{$selectedIndex}.data.style.{$activeBp}.{$activeSt}";
+                        @endphp
+                        <div class="space-y-2 rounded border border-gray-200 p-2 dark:border-gray-700">
+                            <div class="flex items-center justify-between">
+                                <span class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Classes · {{ strtoupper($activeBp) }}</span>
+                                <select wire:model.live="activeStyleState" class="rounded border-gray-300 py-0.5 text-[10px] dark:bg-gray-800">
+                                    <option value="normal">Normal</option>
+                                    <option value="hover">Hover</option>
+                                    <option value="focus">Focus</option>
+                                    <option value="active">Active</option>
+                                </select>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-1">
+                                <span class="rounded-full bg-pink-600 px-2 py-0.5 text-[10px] font-semibold text-white">local</span>
+                                @foreach ($attachedClasses as $clsSlug)
+                                    <span class="inline-flex items-center gap-1 rounded-full bg-gray-200 px-2 py-0.5 text-[10px] font-medium dark:bg-gray-700">
+                                        .{{ $clsSlug }}
+                                        <button type="button" wire:click="detachGlobalClass({{ $selectedIndex }}, '{{ $clsSlug }}')" class="hover:text-danger-600">&times;</button>
+                                    </span>
                                 @endforeach
                             </div>
-                        </div>
-                        <div>
-                            <label class="font-medium">Padding</label>
-                            <div class="mt-1 grid grid-cols-4 gap-1">
-                                @foreach (['0' => 'None', '0.75rem' => 'S', '1.5rem' => 'M', '3rem' => 'L'] as $pVal => $pLbl)
-                                    <button type="button" wire:click="$set('blocks.{{ $selectedIndex }}.data.style.padding', '{{ $pVal }}'); commitInspectorChange()" class="rounded border py-1 text-center {{ data_get($selectedBlock, 'data.style.padding', '1rem') === $pVal ? 'border-primary-600 bg-primary-600 font-semibold text-white' : 'border-gray-200 dark:border-gray-700' }}">{{ $pLbl }}</button>
-                                @endforeach
+                            <div class="flex gap-1">
+                                <input type="text" wire:model="newClassName" placeholder="Type class name..." class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                                <button type="button" wire:click="createAndAttachGlobalClass({{ $selectedIndex }})" class="shrink-0 rounded bg-primary-600 px-2 py-1 text-[10px] font-semibold text-white">+</button>
                             </div>
                         </div>
-                        <div>
-                            <label class="font-medium">Background Color</label>
-                            <div class="mt-1 flex flex-wrap gap-1.5">
-                                @foreach ($brandSwatches as $swatchLabel => $swatchHex)
-                                    <button type="button" title="{{ $swatchLabel }} ({{ $swatchHex }})" wire:click="$set('blocks.{{ $selectedIndex }}.data.style.bg_color', '{{ $swatchHex }}'); commitInspectorChange()" class="h-5 w-5 rounded-full border border-gray-300" style="background-color: {{ $swatchHex }};"></button>
-                                @endforeach
+
+                        {{-- 1. Layout Accordion --}}
+                        <details open class="rounded border border-gray-200 p-2 dark:border-gray-700">
+                            <summary class="cursor-pointer font-semibold">Layout</summary>
+                            <div class="mt-2 space-y-2">
+                                <div class="grid grid-cols-4 gap-1">
+                                    @foreach (['block' => 'Block', 'flex' => 'Flex', 'grid' => 'Grid', 'none' => 'None'] as $dVal => $dLbl)
+                                        <button type="button" wire:click="$set('{{ $stBase }}.display', '{{ $dVal }}'); commitInspectorChange()" class="rounded border py-1 text-center text-[10px] {{ data_get($selectedBlock, "data.style.{$activeBp}.{$activeSt}.display") === $dVal ? 'border-primary-600 bg-primary-600 font-semibold text-white' : 'border-gray-200 dark:border-gray-700' }}">{{ $dLbl }}</button>
+                                    @endforeach
+                                </div>
+                                <div class="grid grid-cols-2 gap-1.5">
+                                    <input type="text" wire:model.blur="{{ $stBase }}.gap" wire:change="commitInspectorChange" placeholder="Gap (1rem)" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                                    <select wire:model.live="{{ $stBase }}.flex_direction" wire:change="commitInspectorChange" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800">
+                                        <option value="">Direction</option>
+                                        <option value="row">Row</option>
+                                        <option value="column">Column</option>
+                                    </select>
+                                </div>
                             </div>
-                            <input type="text" wire:model.blur="blocks.{{ $selectedIndex }}.data.style.bg_color" wire:change="commitInspectorChange" placeholder="#ffffff" class="mt-1.5 w-full rounded border-gray-300 text-xs dark:bg-gray-800" />
-                        </div>
-                        <div>
-                            <label class="font-medium">Text Color</label>
-                            <div class="mt-1 flex flex-wrap gap-1.5">
-                                @foreach ($brandSwatches as $swatchLabel => $swatchHex)
-                                    <button type="button" title="{{ $swatchLabel }} ({{ $swatchHex }})" wire:click="$set('blocks.{{ $selectedIndex }}.data.style.text_color', '{{ $swatchHex }}'); commitInspectorChange()" class="h-5 w-5 rounded-full border border-gray-300" style="background-color: {{ $swatchHex }};"></button>
-                                @endforeach
+                        </details>
+
+                        {{-- 2. Spacing Accordion --}}
+                        <details class="rounded border border-gray-200 p-2 dark:border-gray-700">
+                            <summary class="cursor-pointer font-semibold">Spacing</summary>
+                            <div class="mt-2 grid grid-cols-2 gap-1.5">
+                                <div>
+                                    <label class="text-[10px] text-gray-500">Padding</label>
+                                    <input type="text" wire:model.blur="{{ $stBase }}.padding" wire:change="commitInspectorChange" placeholder="1rem 1.5rem" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                                </div>
+                                <div>
+                                    <label class="text-[10px] text-gray-500">Margin</label>
+                                    <input type="text" wire:model.blur="{{ $stBase }}.margin" wire:change="commitInspectorChange" placeholder="0 auto" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                                </div>
                             </div>
-                            <input type="text" wire:model.blur="blocks.{{ $selectedIndex }}.data.style.text_color" wire:change="commitInspectorChange" placeholder="#0f172a" class="mt-1.5 w-full rounded border-gray-300 text-xs dark:bg-gray-800" />
-                        </div>
+                        </details>
+
+                        {{-- 3. Size Accordion --}}
+                        <details class="rounded border border-gray-200 p-2 dark:border-gray-700">
+                            <summary class="cursor-pointer font-semibold">Size</summary>
+                            <div class="mt-2 grid grid-cols-2 gap-1.5">
+                                <input type="text" wire:model.blur="{{ $stBase }}.width" wire:change="commitInspectorChange" placeholder="Width (100%)" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                                <input type="text" wire:model.blur="{{ $stBase }}.height" wire:change="commitInspectorChange" placeholder="Height (auto)" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                                <input type="text" wire:model.blur="{{ $stBase }}.min_width" wire:change="commitInspectorChange" placeholder="Min width" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                                <select wire:model.live="{{ $stBase }}.overflow" wire:change="commitInspectorChange" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800">
+                                    <option value="">Overflow</option>
+                                    <option value="visible">Visible</option>
+                                    <option value="hidden">Hidden</option>
+                                    <option value="auto">Auto</option>
+                                </select>
+                            </div>
+                        </details>
+
+                        {{-- 4. Position Accordion --}}
+                        <details class="rounded border border-gray-200 p-2 dark:border-gray-700">
+                            <summary class="cursor-pointer font-semibold">Position</summary>
+                            <div class="mt-2 grid grid-cols-2 gap-1.5">
+                                <select wire:model.live="{{ $stBase }}.position" wire:change="commitInspectorChange" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800">
+                                    <option value="">Position</option>
+                                    <option value="static">Static</option>
+                                    <option value="relative">Relative</option>
+                                    <option value="absolute">Absolute</option>
+                                    <option value="sticky">Sticky</option>
+                                </select>
+                                <input type="number" wire:model.blur="{{ $stBase }}.z_index" wire:change="commitInspectorChange" placeholder="z-index" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                            </div>
+                        </details>
+
+                        {{-- 5. Typography Accordion --}}
+                        <details class="rounded border border-gray-200 p-2 dark:border-gray-700">
+                            <summary class="cursor-pointer font-semibold">Typography</summary>
+                            <div class="mt-2 space-y-2">
+                                <div class="grid grid-cols-2 gap-1.5">
+                                    <input type="text" wire:model.blur="{{ $stBase }}.font_size" wire:change="commitInspectorChange" placeholder="Size (1rem)" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                                    <select wire:model.live="{{ $stBase }}.font_weight" wire:change="commitInspectorChange" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800">
+                                        <option value="">Weight</option>
+                                        <option value="400">Regular (400)</option>
+                                        <option value="500">Medium (500)</option>
+                                        <option value="600">Semibold (600)</option>
+                                        <option value="700">Bold (700)</option>
+                                    </select>
+                                </div>
+                                <div class="grid grid-cols-3 gap-1">
+                                    @foreach (['left' => 'Left', 'center' => 'Center', 'right' => 'Right'] as $alVal => $alLbl)
+                                        <button type="button" wire:click="$set('{{ $stBase }}.alignment', '{{ $alVal }}'); commitInspectorChange()" class="rounded border py-1 text-center text-[10px] {{ data_get($selectedBlock, "data.style.{$activeBp}.{$activeSt}.alignment") === $alVal ? 'border-primary-600 bg-primary-600 font-semibold text-white' : 'border-gray-200 dark:border-gray-700' }}">{{ $alLbl }}</button>
+                                    @endforeach
+                                </div>
+                                <div class="flex flex-wrap gap-1.5">
+                                    @foreach ($brandSwatches as $swatchLabel => $swatchHex)
+                                        <button type="button" title="{{ $swatchLabel }} ({{ $swatchHex }})" wire:click="$set('{{ $stBase }}.text_color', '{{ $swatchHex }}'); commitInspectorChange()" class="h-5 w-5 rounded-full border border-gray-300" style="background-color: {{ $swatchHex }};"></button>
+                                    @endforeach
+                                </div>
+                                <input type="text" wire:model.blur="{{ $stBase }}.text_color" wire:change="commitInspectorChange" placeholder="Text color (#0f172a)" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                            </div>
+                        </details>
+
+                        {{-- 6. Background Accordion --}}
+                        <details class="rounded border border-gray-200 p-2 dark:border-gray-700">
+                            <summary class="cursor-pointer font-semibold">Background</summary>
+                            <div class="mt-2 space-y-2">
+                                <div class="flex flex-wrap gap-1.5">
+                                    @foreach ($brandSwatches as $swatchLabel => $swatchHex)
+                                        <button type="button" title="{{ $swatchLabel }} ({{ $swatchHex }})" wire:click="$set('{{ $stBase }}.background', '{{ $swatchHex }}'); commitInspectorChange()" class="h-5 w-5 rounded-full border border-gray-300" style="background-color: {{ $swatchHex }};"></button>
+                                    @endforeach
+                                </div>
+                                <input type="text" wire:model.blur="{{ $stBase }}.background" wire:change="commitInspectorChange" placeholder="Background (#ffffff)" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                            </div>
+                        </details>
+
+                        {{-- 7. Border Accordion --}}
+                        <details class="rounded border border-gray-200 p-2 dark:border-gray-700">
+                            <summary class="cursor-pointer font-semibold">Border</summary>
+                            <div class="mt-2 grid grid-cols-2 gap-1.5">
+                                <input type="text" wire:model.blur="{{ $stBase }}.border_width" wire:change="commitInspectorChange" placeholder="Width (1px)" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                                <select wire:model.live="{{ $stBase }}.border_style" wire:change="commitInspectorChange" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800">
+                                    <option value="">Style</option>
+                                    <option value="none">None</option>
+                                    <option value="solid">Solid</option>
+                                    <option value="dashed">Dashed</option>
+                                    <option value="dotted">Dotted</option>
+                                </select>
+                                <input type="text" wire:model.blur="{{ $stBase }}.border_color" wire:change="commitInspectorChange" placeholder="Color (#e2e8f0)" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                                <input type="text" wire:model.blur="{{ $stBase }}.border_radius" wire:change="commitInspectorChange" placeholder="Radius (0.5rem)" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                            </div>
+                        </details>
+
+                        {{-- 8. Effects Accordion --}}
+                        <details class="rounded border border-gray-200 p-2 dark:border-gray-700">
+                            <summary class="cursor-pointer font-semibold">Effects</summary>
+                            <div class="mt-2 grid grid-cols-2 gap-1.5">
+                                <select wire:model.live="{{ $stBase }}.box_shadow" wire:change="commitInspectorChange" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800">
+                                    <option value="">Shadow</option>
+                                    <option value="none">None</option>
+                                    <option value="sm">Small</option>
+                                    <option value="md">Medium</option>
+                                    <option value="lg">Large</option>
+                                    <option value="xl">XL</option>
+                                </select>
+                                <input type="text" wire:model.blur="{{ $stBase }}.opacity" wire:change="commitInspectorChange" placeholder="Opacity (1)" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                                <input type="text" wire:model.blur="{{ $stBase }}.transform" wire:change="commitInspectorChange" placeholder="translateY(-2px)" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800" />
+                                <select wire:model.live="{{ $stBase }}.transition" wire:change="commitInspectorChange" class="w-full rounded border-gray-300 text-[11px] dark:bg-gray-800">
+                                    <option value="">Transition</option>
+                                    <option value="all 150ms ease">150ms</option>
+                                    <option value="all 200ms ease">200ms</option>
+                                    <option value="all 300ms ease">300ms</option>
+                                </select>
+                            </div>
+                        </details>
+
+                        {{-- 9. Custom CSS Accordion (Admin Only) --}}
+                        @if ($this->canManageCustomCode())
+                            <details class="rounded border border-gray-200 p-2 dark:border-gray-700">
+                                <summary class="cursor-pointer font-semibold">Custom CSS (Scoped)</summary>
+                                <div class="mt-2">
+                                    <textarea rows="3" wire:model.blur="blocks.{{ $selectedIndex }}.data.custom_css" wire:change="commitInspectorChange" placeholder="border: 1px solid #e2e8f0;" class="w-full rounded border-gray-300 font-mono text-[11px] dark:bg-gray-800"></textarea>
+                                </div>
+                            </details>
+                        @endif
                     @endif
 
-                    {{-- Advanced Tab (Anchor + Motion + Locks) --}}
-                    @if ($inspectorTab === 'advanced')
+                    {{-- Interactions & Advanced Tab (Entrance Motion + Anchor + Custom CSS + Locks) --}}
+                    @if (in_array($inspectorTab, ['interactions', 'advanced'], true))
+                        <div>
+                            <label class="font-medium">Entrance Interaction</label>
+                            <select wire:model.live="blocks.{{ $selectedIndex }}.data.interactions.entrance" wire:change="commitInspectorChange" class="mt-1 w-full rounded border-gray-300 text-xs dark:bg-gray-800">
+                                <option value="none">None</option>
+                                <option value="fade_in">Fade In</option>
+                                <option value="fade_up">Fade Up</option>
+                                <option value="fade_down">Fade Down</option>
+                                <option value="slide_left">Slide Left</option>
+                                <option value="slide_right">Slide Right</option>
+                                <option value="scale_in">Scale In</option>
+                            </select>
+                            <div class="mt-1.5 grid grid-cols-2 gap-1.5">
+                                <div>
+                                    <label class="text-[10px] text-gray-500">Duration (ms)</label>
+                                    <input type="number" min="100" max="2000" step="50" wire:model.blur="blocks.{{ $selectedIndex }}.data.interactions.duration" wire:change="commitInspectorChange" placeholder="500" class="w-full rounded border-gray-300 text-xs dark:bg-gray-800" />
+                                </div>
+                                <div>
+                                    <label class="text-[10px] text-gray-500">Delay (ms)</label>
+                                    <input type="number" min="0" max="2000" step="50" wire:model.blur="blocks.{{ $selectedIndex }}.data.interactions.delay" wire:change="commitInspectorChange" placeholder="0" class="w-full rounded border-gray-300 text-xs dark:bg-gray-800" />
+                                </div>
+                            </div>
+                            <label class="mt-1.5 flex items-center gap-2">
+                                <input type="checkbox" wire:model.live="blocks.{{ $selectedIndex }}.data.interactions.disable_mobile" wire:change="commitInspectorChange" class="rounded border-gray-300" />
+                                <span>Disable motion on mobile</span>
+                            </label>
+                        </div>
                         <div>
                             <label class="font-medium">HTML Anchor (id)</label>
                             <input type="text" wire:model.blur="blocks.{{ $selectedIndex }}.anchor" wire:change="commitInspectorChange" placeholder="e.g. pricing-section" class="mt-1 w-full rounded border-gray-300 text-xs dark:bg-gray-800" />
                             <p class="mt-0.5 text-[10px] text-gray-500">Link directly to this section with #pricing-section.</p>
                         </div>
-                        <div>
-                            <label class="font-medium">Entrance Motion</label>
-                            <div class="mt-1 grid grid-cols-3 gap-1">
-                                @foreach (['none' => 'None', 'fade_in' => 'Fade', 'fade_up' => 'Fade Up'] as $mVal => $mLbl)
-                                    <button type="button" wire:click="$set('blocks.{{ $selectedIndex }}.data.motion', '{{ $mVal }}'); commitInspectorChange()" class="rounded border py-1 text-center {{ data_get($selectedBlock, 'data.motion', 'none') === $mVal ? 'border-primary-600 bg-primary-600 font-semibold text-white' : 'border-gray-200 dark:border-gray-700' }}">{{ $mLbl }}</button>
-                                @endforeach
+                        @if ($this->canManageCustomCode())
+                            <div class="border-t border-gray-200 pt-2 dark:border-gray-700">
+                                <label class="font-semibold">Custom CSS (Scoped · Admin Only)</label>
+                                <textarea rows="3" wire:model.blur="blocks.{{ $selectedIndex }}.data.custom_css" wire:change="commitInspectorChange" placeholder="border: 1px solid #e2e8f0;" class="mt-1 w-full rounded border-gray-300 font-mono text-[11px] dark:bg-gray-800"></textarea>
                             </div>
-                        </div>
+                        @endif
                         @if ($canLock)
                             <div class="border-t border-gray-200 pt-2 dark:border-gray-700">
                                 <h4 class="mb-1.5 font-semibold">Client Guardrails (Admin Only)</h4>
@@ -770,6 +881,80 @@
                 <p class="text-xs text-gray-500">Select a block on the canvas to edit its settings.</p>
             @endif
         </aside>
+    </div>
+
+    {{-- Pro Template Library Modal (Blocks | Pages | Templates) --}}
+    <div
+        x-show="libraryModalOpen"
+        x-cloak
+        style="position: fixed; inset: 0; z-index: 9999; background: rgba(0, 0, 0, 0.65);"
+    >
+        <div
+            @click.self="libraryModalOpen = false"
+            style="display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 1.5rem;"
+        >
+            <div
+                class="rounded-xl border border-gray-200 bg-white shadow-2xl dark:border-gray-700 dark:bg-gray-900"
+                style="width: 100%; max-width: 46rem; max-height: 85vh; overflow-y: auto;"
+            >
+                <div class="flex items-center justify-between border-b border-gray-200 dark:border-gray-700" style="padding: 1rem 1.25rem;">
+                    <div class="flex items-center" style="gap: 0.5rem;">
+                        <h3 class="text-sm font-bold" style="margin: 0;">Template Library</h3>
+                        <span class="rounded bg-amber-500 text-[10px] font-bold uppercase text-gray-950" style="padding: 0.15rem 0.45rem;">PRO</span>
+                    </div>
+                    <div class="flex text-xs" style="gap: 0.35rem;">
+                        <button type="button" @click="libraryTab = 'blocks'" :class="libraryTab === 'blocks' ? 'bg-primary-600 text-white' : 'text-gray-600 dark:text-gray-300'" class="rounded font-medium" style="padding: 0.35rem 0.75rem;">Blocks</button>
+                        <button type="button" @click="libraryTab = 'pages'" :class="libraryTab === 'pages' ? 'bg-primary-600 text-white' : 'text-gray-600 dark:text-gray-300'" class="rounded font-medium" style="padding: 0.35rem 0.75rem;">Pages</button>
+                        <button type="button" @click="libraryTab = 'templates'" :class="libraryTab === 'templates' ? 'bg-primary-600 text-white' : 'text-gray-600 dark:text-gray-300'" class="rounded font-medium" style="padding: 0.35rem 0.75rem;">Templates</button>
+                    </div>
+                    <button type="button" @click="libraryModalOpen = false" class="text-lg leading-none text-gray-400 hover:text-gray-700" style="padding: 0.25rem 0.5rem;">&times;</button>
+                </div>
+
+                <div style="padding: 1.25rem;">
+                    <div x-show="libraryTab === 'blocks'">
+                        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.875rem;">
+                            @foreach (['Hero Split Banner', 'Pricing Comparison', 'Testimonial Grid', 'FAQ Accordion', 'Feature Cards', 'Newsletter CTA'] as $item)
+                                <div class="rounded-lg border border-gray-200 dark:border-gray-700" style="padding: 1rem;">
+                                    <div class="flex items-center justify-between" style="gap: 0.5rem;">
+                                        <span class="text-xs font-semibold">{{ $item }}</span>
+                                        <span class="rounded bg-amber-500/20 text-[9px] font-bold text-amber-500" style="padding: 0.125rem 0.4rem;">PRO</span>
+                                    </div>
+                                    <p class="text-[11px] text-gray-500" style="margin: 0.5rem 0 0;">Pro section block — coming soon.</p>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+
+                    <div x-show="libraryTab === 'pages'">
+                        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.875rem;">
+                            @foreach (['Agency Homepage', 'SaaS Landing Page', 'Product Launch', 'About & Team', 'Contact & Map', 'Case Study'] as $item)
+                                <div class="rounded-lg border border-gray-200 dark:border-gray-700" style="padding: 1rem;">
+                                    <div class="flex items-center justify-between" style="gap: 0.5rem;">
+                                        <span class="text-xs font-semibold">{{ $item }}</span>
+                                        <span class="rounded bg-amber-500/20 text-[9px] font-bold text-amber-500" style="padding: 0.125rem 0.4rem;">PRO</span>
+                                    </div>
+                                    <p class="text-[11px] text-gray-500" style="margin: 0.5rem 0 0;">Full Pro page kit — coming soon.</p>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+
+                    <div x-show="libraryTab === 'templates'">
+                        <div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.875rem;">
+                            @foreach (['Global Header', 'Global Footer', 'Single Post Layout', 'Blog Archive', 'Exit-Intent Popup', '404 Page'] as $item)
+                                <div class="rounded-lg border border-gray-200 dark:border-gray-700" style="padding: 1rem;">
+                                    <div class="flex items-center justify-between" style="gap: 0.5rem;">
+                                        <span class="text-xs font-semibold">{{ $item }}</span>
+                                        <span class="rounded bg-amber-500/20 text-[9px] font-bold text-amber-500" style="padding: 0.125rem 0.4rem;">PRO</span>
+                                    </div>
+                                    <p class="text-[11px] text-gray-500" style="margin: 0.5rem 0 0;">Theme Builder Pro template — coming soon.</p>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
     </div>
 
     {{-- Command Palette Modal (Ctrl+K) --}}
@@ -828,8 +1013,14 @@
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
             <div class="w-full max-w-lg rounded-xl border border-gray-200 bg-white p-4 shadow-xl dark:border-gray-700 dark:bg-gray-900">
                 <div class="flex items-center justify-between border-b pb-2 dark:border-gray-700">
-                    <h3 class="text-sm font-semibold">Select Media</h3>
-                    <button type="button" wire:click="closeMediaModal" class="text-gray-400">&times;</button>
+                    <h3 class="text-sm font-semibold">Select or Upload Media</h3>
+                    <div class="flex items-center gap-2">
+                        <label class="cursor-pointer rounded bg-primary-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-primary-500">
+                            Upload New
+                            <input type="file" accept="image/*" wire:model="inlineUpload" style="display: none;" />
+                        </label>
+                        <button type="button" wire:click="closeMediaModal" class="text-gray-400">&times;</button>
+                    </div>
                 </div>
                 <input type="search" wire:model.live.debounce.200ms="mediaSearch" placeholder="Search media..." class="mt-2 w-full rounded border-gray-300 text-xs dark:bg-gray-800" />
                 <div class="mt-3 grid max-h-64 grid-cols-3 gap-2 overflow-y-auto">

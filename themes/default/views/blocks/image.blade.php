@@ -15,10 +15,10 @@
             alt="{{ $data['alt'] ?? '' }}"
             style="{{ $ratioCss }} border-radius: var(--cms-radius, 0.375rem); display: block;"
         />
-    @else
+    @elseif ($editorMode ?? false)
         <div style="border: 2px dashed var(--cms-color-border, #cbd5e1); border-radius: 0.5rem; padding: 2rem; text-align: center; color: var(--cms-color-muted, #64748b);">
             <strong>Image</strong>
-            <p style="margin: 0.25rem 0 0; font-size: 0.875rem;">Choose an image from the Media Library or insert a URL in the inspector.</p>
+            <p style="margin: 0.25rem 0 0; font-size: 0.875rem;">Click to upload or choose an image from the Media Library.</p>
         </div>
     @endif
     @if (! empty($data['caption']))

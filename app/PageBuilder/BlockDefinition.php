@@ -49,6 +49,24 @@ abstract class BlockDefinition
     }
 
     /**
+     * Optional Marketplace product slug required to render this block (null for free core blocks).
+     */
+    public function requiresProduct(): ?string
+    {
+        return null;
+    }
+
+    /**
+     * Optional per-block CSS/JS asset manifest (app-relative paths only).
+     *
+     * @return array{css?: array<int, string>, js?: array<int, string>}
+     */
+    public function assets(): array
+    {
+        return [];
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function defaultData(): array

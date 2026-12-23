@@ -3,8 +3,11 @@
 namespace App\PageBuilder;
 
 use App\Filament\Pages\VisualPageBuilder;
+use App\Licensing\LicenseManager;
 use App\PageBuilder\Exceptions\InvalidDocumentSchemaException;
 use App\PageBuilder\Models\BlockPreset;
+use App\PageBuilder\Models\GlobalClass;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\View;
 
 class PageRenderer
@@ -26,6 +29,7 @@ class PageRenderer
     public function render(array $document, array $context = []): string
     {
         $validated = $this->schema->validate($document);
+        $editorMode = (bool) ($context['editor_mode'] ?? false);
         $dynamicResolver = $this->dynamicFields ?? app(DynamicFieldResolver::class);
         $rendered = [];
         $usedAnchors = [];
@@ -43,6 +47,30 @@ class PageRenderer
         $linkedPresets = $linkedPresetIds !== []
             ? BlockPreset::query()->whereIn('id', array_values(array_unique($linkedPresetIds)))->get()->keyBy('id')
             : collect();
+
+        $assetCollector = app(PageAssetCollector::class);
+
+        // Batch-load referenced GlobalClass slugs in a single query.
+        $referencedSlugs = [];
+        foreach ($validated['blocks'] as $block) {
+            $slugs = $block['global_classes'] ?? ($block['data']['global_classes'] ?? []);
+            if (is_array($slugs)) {
+                foreach ($slugs as $slug) {
+                    if (is_string($slug) && preg_match('/^[a-z][a-z0-9-]*$/i', $slug)) {
+                        $referencedSlugs[] = $slug;
+                    }
+                }
+            }
+        }
+
+        $globalClasses = ($referencedSlugs !== [] && Schema::hasTable('global_classes'))
+            ? GlobalClass::query()->whereIn('slug', array_values(array_unique($referencedSlugs)))->get()
+            : collect();
+
+        $compiledCss = BlockStyleHelper::compilePageCss($validated['blocks'], $globalClasses);
+        if ($compiledCss !== '') {
+            $assetCollector->addCompiledCss($compiledCss);
+        }
 
         foreach ($validated['blocks'] as $index => $block) {
             $type = $block['type'];
@@ -75,11 +103,27 @@ class PageRenderer
             $definition = $this->registry->get($type);
 
             if ($definition === null || ! View::exists($definition->view())) {
-                $rendered[] = View::make($this->missingBlockView, [
-                    'type' => $type,
-                    'schemaVersion' => $blockVersion,
-                    'reason' => 'missing',
-                ])->render();
+                $rendered[] = $editorMode
+                    ? View::make($this->missingBlockView, [
+                        'type' => $type,
+                        'schemaVersion' => $blockVersion,
+                        'reason' => 'missing',
+                    ])->render()
+                    : '<!-- cms:block-unavailable:'.e($type).' -->';
+
+                continue;
+            }
+
+            $requiredProduct = $definition->requiresProduct();
+            if ($requiredProduct !== null && ! app(LicenseManager::class)->isProductEntitled($requiredProduct)) {
+                $rendered[] = $editorMode
+                    ? View::make($this->missingBlockView, [
+                        'type' => $type,
+                        'schemaVersion' => $blockVersion,
+                        'reason' => 'license_required',
+                        'productSlug' => $requiredProduct,
+                    ])->render()
+                    : '<!-- cms:block-unlicensed:'.e($type).' -->';
 
                 continue;
             }
@@ -116,14 +160,31 @@ class PageRenderer
                 }
             }
 
+            $blockId = is_string($block['id'] ?? null) && $block['id'] !== '' ? $block['id'] : 'block-'.$index;
+            $isLinkedPreset = ! empty($block['preset_id'])
+                && ((string) ($block['sync_mode'] ?? BlockPreset::SYNC_DETACHED)) === BlockPreset::SYNC_LINKED;
+
+            $assetCollector->addAssets($definition->assets());
+
             $html = View::make($definition->view(), [
                 'block' => $definition,
                 'data' => $resolvedData,
                 'context' => $context,
+                'editorMode' => $editorMode,
+                'blockId' => $blockId,
             ])->render();
 
             $inlineCss = BlockStyleHelper::toInlineCss($style);
-            $classes = array_merge(['cms-block-wrapper'], BlockStyleHelper::toWrapperClasses($style));
+            $safeBlockClass = 'cms-blk-'.(preg_replace('/[^a-z0-9_-]/i', '', $blockId) ?: 'block-'.$index);
+            $classes = array_merge(['cms-block-wrapper', $safeBlockClass], BlockStyleHelper::toWrapperClasses($style));
+            $blockGlobalClasses = $block['global_classes'] ?? ($block['data']['global_classes'] ?? []);
+            if (is_array($blockGlobalClasses)) {
+                foreach ($blockGlobalClasses as $gcSlug) {
+                    if (is_string($gcSlug) && preg_match('/^[a-z][a-z0-9-]*$/i', $gcSlug)) {
+                        $classes[] = 'cms-cls-'.$gcSlug;
+                    }
+                }
+            }
             if ($motion !== 'none') {
                 $classes[] = 'cms-motion';
                 $classes[] = 'cms-motion--'.$motion;
@@ -131,6 +192,41 @@ class PageRenderer
 
             $styleAttr = $inlineCss !== '' ? ' style="'.e($inlineCss).'"' : '';
             $motionAttr = $motion !== 'none' ? ' data-cms-motion="'.e($motion).'"' : '';
+
+            $editorAttrs = '';
+            if ($editorMode) {
+                $editorAttrs .= sprintf(
+                    ' data-cms-block-id="%s" data-cms-block-type="%s" data-cms-block-index="%d"',
+                    e($blockId),
+                    e($type),
+                    $index
+                );
+
+                if ($isLinkedPreset) {
+                    $editorAttrs .= ' data-cms-preset-linked="1"';
+                }
+
+                $activeLocks = [];
+                if (is_array($block['locks'] ?? null)) {
+                    foreach (['move', 'delete', 'content_only'] as $lockKey) {
+                        if (! empty($block['locks'][$lockKey])) {
+                            $activeLocks[] = $lockKey;
+                        }
+                    }
+                }
+                if ($activeLocks !== []) {
+                    $editorAttrs .= ' data-cms-locked="'.e(implode(',', $activeLocks)).'"';
+                }
+
+                if ($type === 'image') {
+                    if (trim((string) ($resolvedData['alt'] ?? '')) === '') {
+                        $editorAttrs .= ' data-cms-missing-alt="1"';
+                    }
+                    if (trim((string) ($resolvedData['media_url'] ?? '')) === '') {
+                        $editorAttrs .= ' data-cms-empty-media="1"';
+                    }
+                }
+            }
 
             $anchorAttr = '';
             $rawAnchor = is_string($data['anchor'] ?? ($block['anchor'] ?? null))
@@ -145,10 +241,11 @@ class PageRenderer
             }
 
             $rendered[] = sprintf(
-                '<div%s class="%s" data-block-index="%d"%s%s>%s</div>',
+                '<div%s class="%s" data-block-index="%d"%s%s%s>%s</div>',
                 $anchorAttr,
                 e(implode(' ', $classes)),
                 $index,
+                $editorAttrs,
                 $motionAttr,
                 $styleAttr,
                 $html,
