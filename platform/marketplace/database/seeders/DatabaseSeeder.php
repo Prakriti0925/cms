@@ -16,6 +16,7 @@ use App\Models\Refund;
 use App\Models\User;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Str;
 
 class DatabaseSeeder extends Seeder
 {
@@ -171,6 +172,91 @@ class DatabaseSeeder extends Seeder
                 'released_at' => now()->subDays(3),
             ],
         );
+
+        // Pro Template Library products
+        $pageTemplatesCat = ProductCategory::query()->updateOrCreate(
+            ['slug' => 'page-templates'],
+            ['name' => 'Page Templates', 'description' => 'Complete page layouts for the Page Builder.'],
+        );
+
+        $templatesCat = ProductCategory::query()->updateOrCreate(
+            ['slug' => 'templates'],
+            ['name' => 'Templates', 'description' => 'Reusable site-wide header, footer, and utility templates.'],
+        );
+
+        $templateLibrary = [
+            [
+                'category' => $blocksCat,
+                'type' => 'block',
+                'label' => 'block',
+                'price_cents' => 1900,
+                'names' => [
+                    'Hero Split Banner',
+                    'Pricing Comparison',
+                    'Testimonial Grid',
+                    'FAQ Accordion',
+                    'Feature Cards',
+                    'Newsletter CTA',
+                ],
+            ],
+            [
+                'category' => $pageTemplatesCat,
+                'type' => 'page',
+                'label' => 'page',
+                'price_cents' => 3900,
+                'names' => [
+                    'Agency Homepage',
+                    'SaaS Landing Page',
+                    'Product Launch',
+                    'About & Team',
+                    'Contact & Map',
+                    'Case Study',
+                ],
+            ],
+            [
+                'category' => $templatesCat,
+                'type' => 'template',
+                'label' => 'template',
+                'price_cents' => 1900,
+                'names' => [
+                    'Global Header',
+                    'Global Footer',
+                    'Single Post Layout',
+                    'Blog Archive',
+                    'Exit-Intent Popup',
+                    '404 Page',
+                ],
+            ],
+        ];
+
+        foreach ($templateLibrary as $group) {
+            foreach ($group['names'] as $name) {
+                $product = Product::query()->updateOrCreate(
+                    ['slug' => Str::slug($name)],
+                    [
+                        'product_category_id' => $group['category']->id,
+                        'name' => $name,
+                        'type' => $group['type'],
+                        'summary' => 'Pro '.$group['label'].' for the CMS Page Builder.',
+                        'description' => $name.' is a production-ready Pro '.$group['label'].' designed for the CMS Page Builder.',
+                        'price_cents' => $group['price_cents'],
+                        'currency' => 'USD',
+                        'status' => 'published',
+                        'compatibility_matrix' => ['cms' => '^1.0', 'php' => '^8.3'],
+                    ],
+                );
+
+                ProductVersion::query()->updateOrCreate(
+                    ['product_id' => $product->id, 'version' => '1.0.0'],
+                    [
+                        'changelog' => 'Initial release.',
+                        'compatibility' => ['cms' => '^1.0', 'php' => '^8.3'],
+                        'is_active' => true,
+                        'released_at' => now()->subDays(2),
+                    ],
+                );
+            }
+        }
 
         // Order 1: Paid order for Alice + Payment + Licenses + Activation + Download Log
         $paidOrder = Order::query()->updateOrCreate(

@@ -88,7 +88,12 @@ class PhaseFourLicensingApiTest extends TestCase
         ]);
 
         // Public catalog & detail endpoints.
-        $this->getJson('/api/v1/catalog')->assertOk()->assertJsonFragment(['slug' => 'apex-agency-theme']);
+        $this->getJson('/api/v1/catalog')
+            ->assertOk()
+            ->assertJsonFragment(['slug' => 'apex-agency-theme'])
+            ->assertJsonPath('data.0.price_cents', 7900)
+            ->assertJsonPath('data.0.currency', 'USD')
+            ->assertJsonStructure(['data' => [['category', 'product_url', 'price_cents', 'currency', 'latest_version']]]);
         $this->getJson('/api/v1/products/apex-agency-theme')->assertOk()->assertJsonFragment(['version' => '1.2.0']);
 
         // Activate seat 1 succeeds; seat 2 exceeds seat_limit (1).

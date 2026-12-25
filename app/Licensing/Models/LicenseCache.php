@@ -14,6 +14,7 @@ class LicenseCache extends Model
 
     protected $fillable = [
         'product_slug',
+        'license_key',
         'license_key_fingerprint',
         'ownership_status',
         'update_entitlement_status',
@@ -27,6 +28,7 @@ class LicenseCache extends Model
     protected function casts(): array
     {
         return [
+            'license_key' => 'encrypted',
             'update_expires_at' => 'datetime',
             'token_payload' => 'array',
             'verified_at' => 'datetime',
