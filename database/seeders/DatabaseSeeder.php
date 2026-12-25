@@ -417,6 +417,25 @@ class DatabaseSeeder extends Seeder
             ],
         );
 
+        // Local/demo only: never seed a usable Pro entitlement into a production install.
+        if (app()->environment(['local', 'testing'])) {
+            $proDemoKey = 'KEY-PRO-DEMO-1001';
+
+            LicenseCache::query()->updateOrCreate(
+                ['product_slug' => 'pro-blocks-pack'],
+                [
+                    'license_key' => $proDemoKey,
+                    'license_key_fingerprint' => hash('sha256', $proDemoKey),
+                    'ownership_status' => 'owned',
+                    'update_entitlement_status' => 'active',
+                    'update_expires_at' => now()->addYear(),
+                    'activation_status' => 'active',
+                    'verified_at' => now(),
+                    'grace_until' => now()->addDays(21),
+                ],
+            );
+        }
+
         // Block Presets
         BlockPreset::query()->updateOrCreate(
             ['slug' => 'global-newsletter-cta'],
