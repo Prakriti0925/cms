@@ -14,7 +14,7 @@ class WebhookController extends Controller
 
     public function handle(Request $request, string $provider): JsonResponse
     {
-        $secret = (string) env('MARKETPLACE_WEBHOOK_SECRET', '');
+        $secret = (string) config('marketplace.webhook_secret', '');
         $signature = (string) $request->header('X-Webhook-Signature', '');
         $expected = hash_hmac('sha256', $request->getContent(), $secret);
 

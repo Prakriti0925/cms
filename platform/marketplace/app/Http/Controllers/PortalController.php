@@ -2,9 +2,9 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\DownloadAuditLog;
 use App\Models\Order;
 use App\Models\ProductAsset;
+use App\Services\ReleaseDownloadAuthorizer;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -13,6 +13,10 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class PortalController extends Controller
 {
+    public function __construct(
+        private readonly ReleaseDownloadAuthorizer $authorizer,
+    ) {}
+
     public function index(Request $request): View
     {
         $orders = Order::query()
@@ -27,32 +31,13 @@ class PortalController extends Controller
     public function download(Request $request, Order $order, ProductAsset $asset): StreamedResponse|Response
     {
         $user = $request->user();
+        $denialReason = $this->authorizer->denialReason($order, $asset, $user->getKey());
 
-        if ($order->user_id !== $user->getKey() || ! $order->isEntitledForDownload()) {
-            DownloadAuditLog::query()->create([
-                'user_id' => $user->getKey(),
-                'order_id' => $order->getKey(),
-                'product_version_id' => $asset->product_version_id,
-                'product_asset_id' => $asset->getKey(),
-                'ip_address' => $request->ip(),
-                'user_agent' => $request->userAgent(),
-                'status' => 'denied',
-                'reason' => $order->user_id !== $user->getKey() ? 'not_owner' : 'order_not_entitled',
-            ]);
+        $this->authorizer->audit($request, $order, $asset, $user->getKey(), $denialReason);
 
+        if ($denialReason !== null) {
             return response('Download not authorized for this order.', 403);
         }
-
-        DownloadAuditLog::query()->create([
-            'user_id' => $user->getKey(),
-            'order_id' => $order->getKey(),
-            'product_version_id' => $asset->product_version_id,
-            'product_asset_id' => $asset->getKey(),
-            'ip_address' => $request->ip(),
-            'user_agent' => $request->userAgent(),
-            'status' => 'allowed',
-            'reason' => null,
-        ]);
 
         return Storage::disk($asset->disk)->download($asset->path, $asset->filename);
     }

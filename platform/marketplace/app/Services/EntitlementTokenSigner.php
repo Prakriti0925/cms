@@ -37,12 +37,12 @@ class EntitlementTokenSigner
         ];
 
         $canonical = json_encode($payload, JSON_THROW_ON_ERROR);
-        $secretKeyB64 = $secretKeyBase64 ?? (string) env('MARKETPLACE_SIGNING_PRIVATE_KEY', '');
+        $secretKeyB64 = $secretKeyBase64 ?? (string) config('marketplace.signing_private_key', '');
 
         if ($secretKeyB64 !== '' && ($rawSecret = base64_decode($secretKeyB64, true)) !== false && strlen($rawSecret) === SODIUM_CRYPTO_SIGN_SECRETKEYBYTES) {
             $signature = base64_encode(sodium_crypto_sign_detached($canonical, $rawSecret));
         } else {
-            $signature = base64_encode(hash_hmac('sha256', $canonical, (string) env('APP_KEY', 'dev-key'), true));
+            $signature = base64_encode(hash_hmac('sha256', $canonical, (string) (config('app.key') ?: 'dev-key'), true));
         }
 
         return [

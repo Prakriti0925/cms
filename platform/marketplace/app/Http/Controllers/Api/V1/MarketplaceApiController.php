@@ -5,16 +5,23 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\License;
 use App\Models\LicenseActivation;
+use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductAsset;
 use App\Services\EntitlementTokenSigner;
+use App\Services\ReleaseDownloadAuthorizer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class MarketplaceApiController extends Controller
 {
     public function __construct(
         private readonly EntitlementTokenSigner $signer,
+        private readonly ReleaseDownloadAuthorizer $authorizer,
     ) {}
 
     public function catalog(): JsonResponse
@@ -32,6 +39,7 @@ class MarketplaceApiController extends Controller
                 'price_cents' => $product->price_cents,
                 'currency' => $product->currency,
                 'product_url' => route('catalog.show', $product->slug),
+                'checkout_url' => route('checkout.show', $product->slug),
                 'compatibility_matrix' => $product->compatibility_matrix ?? [],
                 'latest_version' => $product->versions->first()?->version,
                 'preview_supported' => true,
@@ -228,8 +236,8 @@ class MarketplaceApiController extends Controller
         }
 
         $downloadUrl = URL::temporarySignedRoute(
-            'portal.download',
-            now()->addMinutes(15),
+            'api.releases.download',
+            now()->addMinutes(max(1, (int) config('marketplace.download_ttl', 15))),
             ['order' => $license->order_id, 'asset' => $asset->getKey()],
         );
 
@@ -242,5 +250,19 @@ class MarketplaceApiController extends Controller
             'min_cms_version' => $asset->min_cms_version ?? '1.0.0',
             'download_url' => $downloadUrl,
         ]);
+    }
+
+    public function downloadRelease(Request $request, Order $order, ProductAsset $asset): StreamedResponse|Response
+    {
+        $denialReason = $this->authorizer->denialReason($order, $asset);
+        $auditUserId = $order->user_id !== null ? (int) $order->user_id : null;
+
+        $this->authorizer->audit($request, $order, $asset, $auditUserId, $denialReason);
+
+        if ($denialReason !== null) {
+            return response('Download not authorized for this order.', 403);
+        }
+
+        return Storage::disk($asset->disk)->download($asset->path, $asset->filename);
     }
 }
