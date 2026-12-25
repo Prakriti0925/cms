@@ -23,7 +23,7 @@ class LicenseManager
 
     public function baseUrl(): string
     {
-        return rtrim($this->marketplaceBaseUrl !== '' ? $this->marketplaceBaseUrl : (string) env('MARKETPLACE_PUBLIC_URL', 'http://127.0.0.1:8001'), '/');
+        return rtrim($this->marketplaceBaseUrl !== '' ? $this->marketplaceBaseUrl : (string) config('cms.marketplace_url', 'http://127.0.0.1:8001'), '/');
     }
 
     /**
