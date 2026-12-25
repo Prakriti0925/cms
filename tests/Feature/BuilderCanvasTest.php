@@ -80,7 +80,9 @@ class BuilderCanvasTest extends TestCase
             ->assertSee('<footer class="cms-footer"', false)
             ->assertSee('data-cms-block-id="blk-heading-1"', false)
             ->assertSee('data-cms-editable="heading"', false)
-            ->assertSee('cms-builder', false);
+            ->assertSee('cms-builder', false)
+            ->assertSee('protocolVersion', false)
+            ->assertSee('requestId', false);
 
         // Public PageController output contains NONE of the editor attributes or bridge script
         $public = $this->get('/'.$page->slug);
@@ -110,6 +112,125 @@ class BuilderCanvasTest extends TestCase
             ->call('updateBlockFieldById', 'blk-heading-1', 'heading', 'Updated Heading')
             ->assertSet('blocks.0.data.heading', 'Updated Heading')
             ->assertDispatched('builder-canvas-sync');
+    }
+
+    public function test_canvas_sync_patches_only_changed_blocks_and_supports_forced_full_snapshots(): void
+    {
+        $admin = $this->makeUser(Role::Administrator);
+        $this->actingAs($admin);
+        $page = $this->makePage([
+            'document' => [
+                'schema_version' => 1,
+                'blocks' => [
+                    [
+                        'id' => 'blk-heading-1',
+                        'type' => 'heading',
+                        'schema_version' => 1,
+                        'data' => ['heading' => 'First', 'level' => 'h1'],
+                    ],
+                    [
+                        'id' => 'blk-text-1',
+                        'type' => 'text',
+                        'schema_version' => 1,
+                        'data' => ['body' => '<p>Second</p>'],
+                    ],
+                ],
+            ],
+        ]);
+
+        $component = Livewire::test(VisualPageBuilder::class, ['record' => $page]);
+
+        // First sync after mount sends every block so the canvas can be primed.
+        $component->call('selectBlockById', 'blk-text-1')
+            ->assertDispatched('builder-canvas-sync', function (string $event, array $params): bool {
+                return $params['full'] === false
+                    && $params['order'] === ['blk-heading-1', 'blk-text-1']
+                    && array_keys($params['blocks']) === ['blk-heading-1', 'blk-text-1'];
+            });
+
+        // Editing one block sends only that block's HTML.
+        $component->call('updateBlockFieldById', 'blk-heading-1', 'heading', 'Only this changed')
+            ->assertDispatched('builder-canvas-sync', function (string $event, array $params): bool {
+                return $params['full'] === false
+                    && $params['order'] === ['blk-heading-1', 'blk-text-1']
+                    && array_keys($params['blocks']) === ['blk-heading-1']
+                    && str_contains($params['blocks']['blk-heading-1'], 'Only this changed');
+            });
+
+        // A forced sync (used when the iframe finishes loading) sends everything.
+        $component->call('dispatchCanvasSync', true)
+            ->assertDispatched('builder-canvas-sync', function (string $event, array $params): bool {
+                return $params['full'] === true
+                    && array_keys($params['blocks']) === ['blk-heading-1', 'blk-text-1']
+                    && is_string($params['html'])
+                    && str_contains($params['html'], 'data-cms-block-id="blk-text-1"');
+            });
+    }
+
+    public function test_render_block_html_matches_the_full_document_render(): void
+    {
+        $admin = $this->makeUser(Role::Administrator);
+        $this->actingAs($admin);
+        $page = $this->makePage();
+
+        $renderer = app(PageRenderer::class);
+        $context = ['page' => $page, 'editor_mode' => true];
+
+        $blocks = $renderer->renderBlockHtml($page->document, $context);
+
+        $this->assertSame([0], array_keys($blocks));
+        $this->assertStringContainsString('data-cms-block-id="blk-heading-1"', $blocks[0]);
+        $this->assertSame(implode("\n", $blocks), $renderer->render($page->document, $context));
+    }
+
+    public function test_silent_autosave_persists_a_revision(): void
+    {
+        $admin = $this->makeUser(Role::Administrator);
+        $this->actingAs($admin);
+        $page = $this->makePage([
+            'status' => Page::STATUS_DRAFT,
+            'published_at' => null,
+        ]);
+
+        Livewire::test(VisualPageBuilder::class, ['record' => $page])
+            ->call('updateBlockFieldById', 'blk-heading-1', 'heading', 'Autosaved Heading')
+            ->call('saveDraft', true);
+
+        $fresh = $page->fresh();
+
+        $this->assertSame(
+            'Autosaved Heading',
+            $fresh->draftDocument()['blocks'][0]['data']['heading'],
+        );
+        $this->assertSame(
+            'Real Theme Heading',
+            $fresh->document['blocks'][0]['data']['heading'],
+        );
+        $this->assertDatabaseHas('page_revisions', [
+            'page_id' => $page->getKey(),
+            'is_autosave' => true,
+            'is_published' => false,
+        ]);
+    }
+
+    public function test_undo_history_is_kept_out_of_the_livewire_payload(): void
+    {
+        $admin = $this->makeUser(Role::Administrator);
+        $this->actingAs($admin);
+        $page = $this->makePage();
+
+        // Several edits so the history spans more than one snapshot.
+        $component = Livewire::test(VisualPageBuilder::class, ['record' => $page])
+            ->call('insertBlockAt', 'text', 1)
+            ->call('updateBlockFieldById', 'blk-heading-1', 'heading', 'Changed')
+            ->call('undo')
+            ->call('redo');
+
+        $snapshot = $component->snapshot;
+
+        $this->assertArrayNotHasKey('history', $snapshot['data']);
+        $this->assertArrayNotHasKey('historyIndex', $snapshot['data']);
+        $this->assertSame('Changed', $component->get('blocks.0.data.heading'));
     }
 
     public function test_linked_preset_and_locks_emit_attributes_and_reject_inline_edits(): void

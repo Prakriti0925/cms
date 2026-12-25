@@ -171,7 +171,7 @@ class StepOneVerificationGateTest extends TestCase
     {
         $renderer = app(PageRenderer::class);
 
-        $html = $renderer->render([
+        $document = [
             'schema_version' => 1,
             'blocks' => [
                 [
@@ -180,10 +180,17 @@ class StepOneVerificationGateTest extends TestCase
                     'data' => [],
                 ],
             ],
-        ]);
+        ];
+
+        $html = $renderer->render($document, ['editor_mode' => true]);
 
         $this->assertStringContainsString('cms-block--missing', $html);
         $this->assertStringContainsString('data-block-type="unknown_block"', $html);
+
+        $publicHtml = $renderer->render($document);
+
+        $this->assertStringContainsString('<!-- cms:block-unavailable:unknown_block -->', $publicHtml);
+        $this->assertStringNotContainsString('data-block-type=', $publicHtml);
 
         $migrator = new BlockMigrator;
         $migrator->register('hero', 1, fn (array $data): array => [
@@ -261,7 +268,7 @@ class StepOneVerificationGateTest extends TestCase
         }
 
         // PageRenderer catches block schema mismatch and renders fallback instead of crashing.
-        $resilientRenderer = new PageRenderer($registry, new BlockMigrator, new DocumentSchema);
+        $resilientRenderer = new PageRenderer($registry, new BlockMigrator, new DocumentSchema($registry));
         $fallbackHtml = $resilientRenderer->render([
             'schema_version' => 1,
             'blocks' => [
@@ -271,6 +278,6 @@ class StepOneVerificationGateTest extends TestCase
         $this->assertStringContainsString('data-fallback-reason="schema_mismatch"', $fallbackHtml);
 
         $this->expectException(InvalidDocumentSchemaException::class);
-        (new DocumentSchema)->validate(['schema_version' => 99, 'blocks' => []]);
+        (new DocumentSchema($registry))->validate(['schema_version' => 99, 'blocks' => []]);
     }
 }
