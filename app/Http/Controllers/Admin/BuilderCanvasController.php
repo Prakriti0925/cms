@@ -4,7 +4,6 @@ namespace App\Http\Controllers\Admin;
 
 use App\Content\Models\Page;
 use App\Http\Controllers\Controller;
-use App\PageBuilder\DocumentSchema;
 use App\PageBuilder\PageRenderer;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
@@ -15,18 +14,28 @@ class BuilderCanvasController extends Controller
     {
         Gate::authorize('update', $page);
 
-        $document = is_array($page->document)
-            ? $page->document
-            : ['schema_version' => $page->schema_version ?? DocumentSchema::CURRENT_VERSION, 'blocks' => []];
+        $document = $page->draftDocument();
+        $metadata = $page->draftMetadata();
+
+        $canvasPage = clone $page;
+        $canvasPage->forceFill([
+            'title' => $page->draftTitle(),
+            'slug' => (string) ($metadata['slug'] ?? $page->slug),
+            'meta_title' => $metadata['meta_title'] ?? null,
+            'meta_description' => $metadata['meta_description'] ?? null,
+            'hide_header' => (bool) ($metadata['hide_header'] ?? false),
+            'hide_footer' => (bool) ($metadata['hide_footer'] ?? false),
+            'hide_announcement_bar' => (bool) ($metadata['hide_announcement_bar'] ?? false),
+        ]);
 
         $renderedBlocks = $renderer->render($document, [
-            'page' => $page,
+            'page' => $canvasPage,
             'editor_mode' => true,
         ]);
 
         return response()
             ->view('filament.pages.builder-canvas', [
-                'page' => $page,
+                'page' => $canvasPage,
                 'renderedBlocks' => $renderedBlocks,
                 'builderCanvasMode' => true,
             ])

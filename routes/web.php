@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\BuilderApiController;
 use App\Http\Controllers\Admin\BuilderCanvasController;
 use App\Http\Controllers\DraftPreviewController;
 use App\Http\Controllers\FormSubmissionController;
@@ -17,12 +18,37 @@ Route::post('/forms/{formKey}/submit', [FormSubmissionController::class, 'submit
     ->where('formKey', '[a-z0-9_-]+')
     ->name('forms.submit');
 
-// Authenticated same-origin Visual Builder canvas iframe routes.
+// Authenticated same-origin Visual Builder canvas iframe & Vue API routes.
 Route::middleware(['web', \Filament\Http\Middleware\Authenticate::class])->group(function (): void {
     Route::get('/admin/pages/builder/canvas-blank', [BuilderCanvasController::class, 'blank'])
         ->name('builder.canvas.blank');
     Route::get('/admin/pages/{page}/builder/canvas', [BuilderCanvasController::class, 'show'])
         ->name('builder.canvas');
+
+    Route::get('/admin/api/builder/blank', [BuilderApiController::class, 'blank'])
+        ->name('builder.api.blank');
+    Route::post('/admin/api/builder/blank/render', [BuilderApiController::class, 'renderBlank'])
+        ->name('builder.api.blank.render');
+    Route::get('/admin/api/builder/pages/{page}', [BuilderApiController::class, 'show'])
+        ->name('builder.api.show');
+    Route::post('/admin/api/builder/pages/{page}/render', [BuilderApiController::class, 'render'])
+        ->name('builder.api.render');
+    Route::post('/admin/api/builder/pages/{page}/render-fragment', [BuilderApiController::class, 'renderFragment'])
+        ->name('builder.api.render-fragment');
+    Route::post('/admin/api/builder/pages/{page}/draft', [BuilderApiController::class, 'saveDraft'])
+        ->name('builder.api.draft');
+    Route::post('/admin/api/builder/pages/{page}/publish', [BuilderApiController::class, 'publish'])
+        ->name('builder.api.publish');
+    Route::post('/admin/api/builder/pages/{page}/lock/heartbeat', [BuilderApiController::class, 'lockHeartbeat'])
+        ->name('builder.api.lock-heartbeat');
+    Route::post('/admin/api/builder/pages/{page}/lock/release', [BuilderApiController::class, 'releaseLock'])
+        ->name('builder.api.lock-release');
+    Route::post('/admin/api/builder/pages/{page}/presets', [BuilderApiController::class, 'savePreset'])
+        ->name('builder.api.presets');
+    Route::post('/admin/api/builder/pages/{page}/revisions/{revisionId}/restore', [BuilderApiController::class, 'restoreRevision'])
+        ->name('builder.api.restore');
+    Route::post('/admin/api/builder/media', [BuilderApiController::class, 'uploadMedia'])
+        ->name('builder.api.media');
 });
 
 // Temporary signed draft preview route (distinct from DesignStudio).

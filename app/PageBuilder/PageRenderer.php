@@ -28,7 +28,39 @@ class PageRenderer
      */
     public function render(array $document, array $context = []): string
     {
-        $validated = $this->schema->validate($document);
+        return implode("\n", $this->renderBlockHtml($document, $context));
+    }
+
+    /**
+     * Render every top-level block separately, keyed by its document index.
+     *
+     * The visual builder uses this to send only the blocks that changed instead
+     * of replacing the whole canvas DOM on every edit.
+     *
+     * @param  array<string, mixed>  $document
+     * @param  array<string, mixed>  $context
+     * @return array<int, string>
+     */
+    public function renderBlockHtml(array $document, array $context = []): array
+    {
+        // Rendering must remain tolerant of legacy values. Draft saves validate
+        // against inspector fields, but block templates and the HTML sanitizer
+        // still need to receive older data so they can sanitize or fall back
+        // individually instead of failing the whole public page.
+        $validated = [
+            'schema_version' => is_int($document['schema_version'] ?? null)
+                ? $document['schema_version']
+                : DocumentSchema::CURRENT_VERSION,
+            'blocks' => is_array($document['blocks'] ?? null)
+                ? array_values(array_filter(
+                    $document['blocks'],
+                    static fn (mixed $block): bool => is_array($block)
+                        && isset($block['type'])
+                        && is_string($block['type']),
+                ))
+                : [],
+        ];
+
         $editorMode = (bool) ($context['editor_mode'] ?? false);
         $dynamicResolver = $this->dynamicFields ?? app(DynamicFieldResolver::class);
         $rendered = [];
@@ -86,7 +118,7 @@ class PageRenderer
                 if ($syncMode === BlockPreset::SYNC_LINKED) {
                     $preset = $linkedPresets->get((int) $block['preset_id']);
                     if ($preset === null || $preset->block_type !== $type) {
-                        $rendered[] = View::make($this->missingBlockView, [
+                        $rendered[$index] = View::make($this->missingBlockView, [
                             'type' => $type,
                             'schemaVersion' => $blockVersion,
                             'reason' => 'missing_preset',
@@ -103,7 +135,7 @@ class PageRenderer
             $definition = $this->registry->get($type);
 
             if ($definition === null || ! View::exists($definition->view())) {
-                $rendered[] = $editorMode
+                $rendered[$index] = $editorMode
                     ? View::make($this->missingBlockView, [
                         'type' => $type,
                         'schemaVersion' => $blockVersion,
@@ -116,7 +148,7 @@ class PageRenderer
 
             $requiredProduct = $definition->requiresProduct();
             if ($requiredProduct !== null && ! app(LicenseManager::class)->isProductEntitled($requiredProduct)) {
-                $rendered[] = $editorMode
+                $rendered[$index] = $editorMode
                     ? View::make($this->missingBlockView, [
                         'type' => $type,
                         'schemaVersion' => $blockVersion,
@@ -129,7 +161,7 @@ class PageRenderer
             }
 
             if (! $definition->isCompatible()) {
-                $rendered[] = View::make($this->missingBlockView, [
+                $rendered[$index] = View::make($this->missingBlockView, [
                     'type' => $type,
                     'schemaVersion' => $blockVersion,
                     'reason' => 'incompatible',
@@ -143,7 +175,7 @@ class PageRenderer
             } catch (InvalidDocumentSchemaException $e) {
                 report($e);
 
-                $rendered[] = View::make($this->missingBlockView, [
+                $rendered[$index] = View::make($this->missingBlockView, [
                     'type' => $type,
                     'schemaVersion' => $blockVersion,
                     'reason' => 'schema_mismatch',
@@ -175,7 +207,8 @@ class PageRenderer
             ])->render();
 
             $inlineCss = BlockStyleHelper::toInlineCss($style);
-            $safeBlockClass = 'cms-blk-'.(preg_replace('/[^a-z0-9_-]/i', '', $blockId) ?: 'block-'.$index);
+            $safeBlockId = preg_replace('/[^a-z0-9_-]/i', '', $blockId) ?: 'block-'.$index;
+            $safeBlockClass = 'cms-blk-'.$safeBlockId;
             $classes = array_merge(['cms-block-wrapper', $safeBlockClass], BlockStyleHelper::toWrapperClasses($style));
             $blockGlobalClasses = $block['global_classes'] ?? ($block['data']['global_classes'] ?? []);
             if (is_array($blockGlobalClasses)) {
@@ -240,11 +273,12 @@ class PageRenderer
                 }
             }
 
-            $rendered[] = sprintf(
-                '<div%s class="%s" data-block-index="%d"%s%s%s>%s</div>',
+            $rendered[$index] = sprintf(
+                '<div%s class="%s" data-block-index="%d" data-block-uid="%s"%s%s%s>%s</div>',
                 $anchorAttr,
                 e(implode(' ', $classes)),
                 $index,
+                e($safeBlockId),
                 $editorAttrs,
                 $motionAttr,
                 $styleAttr,
@@ -252,6 +286,6 @@ class PageRenderer
             );
         }
 
-        return implode("\n", $rendered);
+        return $rendered;
     }
 }

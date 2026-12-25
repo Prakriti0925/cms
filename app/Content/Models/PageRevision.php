@@ -14,9 +14,11 @@ class PageRevision extends Model
         'page_id',
         'version',
         'title',
+        'metadata',
         'document',
         'schema_version',
         'is_autosave',
+        'is_published',
         'created_by',
         'notes',
     ];
@@ -25,9 +27,11 @@ class PageRevision extends Model
     {
         return [
             'version' => 'integer',
+            'metadata' => 'array',
             'document' => 'array',
             'schema_version' => 'integer',
             'is_autosave' => 'boolean',
+            'is_published' => 'boolean',
             'created_at' => 'datetime',
         ];
     }

@@ -17,10 +17,9 @@ class DraftPreviewController extends Controller
     public function show(Request $request, Page $page): Response
     {
         $revisionId = $request->query('revision');
-        $document = $page->document ?? [
-            'schema_version' => $page->schema_version ?? DocumentSchema::CURRENT_VERSION,
-            'blocks' => [],
-        ];
+        $document = $page->draftDocument();
+        $metadata = $page->draftMetadata();
+        $title = $page->draftTitle();
         $revisionLabel = 'Current Draft';
 
         if ($revisionId !== null && $revisionId !== '') {
@@ -29,11 +28,31 @@ class DraftPreviewController extends Controller
                 abort(404);
             }
 
-            $document = is_array($revision->document) ? $revision->document : $document;
+            $document = is_array($revision->document)
+                ? $revision->document
+                : $document;
+            $metadata = is_array($revision->metadata)
+                ? $revision->metadata
+                : $metadata;
+            $title = (string) ($revision->title ?? $title);
             $revisionLabel = 'Revision v'.$revision->version;
         }
 
-        $renderedBlocks = $this->renderer->render($document, ['page' => $page]);
+        // Render metadata and chrome flags from the draft/revision without
+        // touching the persisted page row. The public route keeps using the
+        // live document.
+        $previewPage = clone $page;
+        $previewPage->forceFill([
+            'title' => $title,
+            'slug' => (string) ($metadata['slug'] ?? $page->slug),
+            'meta_title' => $metadata['meta_title'] ?? null,
+            'meta_description' => $metadata['meta_description'] ?? null,
+            'hide_header' => (bool) ($metadata['hide_header'] ?? false),
+            'hide_footer' => (bool) ($metadata['hide_footer'] ?? false),
+            'hide_announcement_bar' => (bool) ($metadata['hide_announcement_bar'] ?? false),
+        ]);
+
+        $renderedBlocks = $this->renderer->render($document, ['page' => $previewPage]);
 
         $banner = '<div role="status" style="background:#1e293b;color:#f8fafc;padding:0.5rem 1rem;font-size:0.8125rem;display:flex;justify-content:space-between;align-items:center;">'
             .'<span><strong>Draft Preview — Not Live</strong> ('.e($revisionLabel).')</span>'
@@ -41,7 +60,7 @@ class DraftPreviewController extends Controller
             .'</div>';
 
         $html = view('theme::page', [
-            'page' => $page,
+            'page' => $previewPage,
             'renderedBlocks' => $banner.$renderedBlocks,
         ])->render();
 
