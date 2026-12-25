@@ -1,8 +1,12 @@
 *.log
+*.pem
+*.sql
+*.sqlite
+*.sqlite3
 .DS_Store
 .env
-.env.backup
-.env.production
+.env.*
+!.env.example
 .phpactor.json
 .phpunit.result.cache
 /.codex
@@ -13,7 +17,9 @@
 /.vscode
 /.zed
 /auth.json
+/coverage/
 /node_modules
+/playwright-report/
 /public/build
 /public/css/filament
 /public/fonts-manifest.dev.json
@@ -23,6 +29,7 @@
 /public/storage
 /storage/*.key
 /storage/pail
+/test-results/
 /vendor
 _ide_helper.php
 Homestead.json

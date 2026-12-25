@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Admin\BuilderApiController;
 use App\Http\Controllers\Admin\BuilderCanvasController;
+use App\Http\Controllers\Admin\StudioBuilderController;
 use App\Http\Controllers\DraftPreviewController;
 use App\Http\Controllers\FormSubmissionController;
 use App\Http\Controllers\PageController;
@@ -20,6 +21,8 @@ Route::post('/forms/{formKey}/submit', [FormSubmissionController::class, 'submit
 
 // Authenticated same-origin Visual Builder canvas iframe & Vue API routes.
 Route::middleware(['web', \Filament\Http\Middleware\Authenticate::class])->group(function (): void {
+    Route::get('/admin/pages/{page}/studio', [StudioBuilderController::class, 'show'])
+        ->name('builder.studio');
     Route::get('/admin/pages/builder/canvas-blank', [BuilderCanvasController::class, 'blank'])
         ->name('builder.canvas.blank');
     Route::get('/admin/pages/{page}/builder/canvas', [BuilderCanvasController::class, 'show'])
@@ -47,6 +50,8 @@ Route::middleware(['web', \Filament\Http\Middleware\Authenticate::class])->group
         ->name('builder.api.presets');
     Route::post('/admin/api/builder/pages/{page}/revisions/{revisionId}/restore', [BuilderApiController::class, 'restoreRevision'])
         ->name('builder.api.restore');
+    Route::get('/admin/api/builder/media', [BuilderApiController::class, 'listMedia'])
+        ->name('builder.api.media.index');
     Route::post('/admin/api/builder/media', [BuilderApiController::class, 'uploadMedia'])
         ->name('builder.api.media');
 });

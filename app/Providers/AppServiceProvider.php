@@ -30,6 +30,7 @@ use App\Extensions\Contracts\MigrationRunner;
 use App\Extensions\DefaultHealthChecker;
 use App\Extensions\HookRegistry;
 use App\Extensions\NullMigrationRunner;
+use App\Extensions\PackageVerifier;
 use App\Extensions\StagedExtensionInstaller;
 use App\Models\User;
 use App\PageBuilder\BlockActionRegistry;
@@ -200,6 +201,11 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(MigrationRunner::class, NullMigrationRunner::class);
         $this->app->bind(HealthChecker::class, DefaultHealthChecker::class);
         $this->app->bind(StagedExtensionInstaller::class);
+        $this->app->singleton(PackageVerifier::class, function (): PackageVerifier {
+            $keys = config('cms.package_signing_keys', []);
+
+            return new PackageVerifier(is_array($keys) ? $keys : []);
+        });
     }
 
     /**

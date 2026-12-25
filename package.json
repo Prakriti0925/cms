@@ -8,10 +8,13 @@
         "test:builder": "node --test --test-isolation=none resources/js/builder/protocol.test.mjs"
     },
     "devDependencies": {
+        "@axe-core/playwright": "^4.14.1",
         "@tailwindcss/vite": "^4.3.5",
         "@vitejs/plugin-vue": "^6.1.2",
+        "axe-core": "^4.14.1",
         "concurrently": "^10.0.3",
         "laravel-vite-plugin": "^3.1",
+        "playwright-core": "^1.66.1",
         "tailwindcss": "^4.3.5",
         "typescript": "^7.1.2",
         "vite": "^8.0.0",
