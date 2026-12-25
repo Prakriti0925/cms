@@ -1,4 +1,14 @@
 import { reactive } from 'vue';
+import {
+    duplicateBlockById,
+    findBlockById,
+    findBlockLocation,
+    findRootBlockId,
+    insertBlockAt,
+    moveBlockById,
+    reassignIds,
+    removeBlockById,
+} from './tree';
 import type {
     BlockDocument,
     BlockNode,
@@ -48,7 +58,32 @@ export function createBuilderStore() {
         healthIssues: [] as HealthIssue[],
         history: [] as BlockNode[][],
         historyIndex: -1,
+        clipboardBlock: null as BlockNode | null,
+        clipboardStyle: null as Record<string, unknown> | null,
+        pendingPatchBlockId: null as string | null,
+        forceFullSync: true,
     });
+
+    function markBlockDirty(id: string): void {
+        const rootId = findRootBlockId(state.document.blocks, id);
+        if (!rootId) {
+            state.forceFullSync = true;
+            state.pendingPatchBlockId = null;
+            return;
+        }
+        if (state.forceFullSync) return;
+        if (state.pendingPatchBlockId === null || state.pendingPatchBlockId === rootId) {
+            state.pendingPatchBlockId = rootId;
+        } else {
+            state.forceFullSync = true;
+            state.pendingPatchBlockId = null;
+        }
+    }
+
+    function markFullSync(): void {
+        state.forceFullSync = true;
+        state.pendingPatchBlockId = null;
+    }
 
     function activeBreakpoint(): Breakpoint {
         return state.viewport === 'mobile' ? 'mobile' : state.viewport === 'tablet' ? 'tablet' : 'base';
@@ -63,11 +98,23 @@ export function createBuilderStore() {
         return Boolean(block.locks?.[key]);
     }
 
-    function pushHistory(): void {
+    let lastCoalesceKey = '';
+    let lastCoalesceAt = 0;
+
+    function pushHistory(coalesceKey?: string): void {
         const snapshot = cloneBlocks(state.document.blocks);
         if (state.historyIndex >= 0 && JSON.stringify(state.history[state.historyIndex]) === JSON.stringify(snapshot)) {
             return;
         }
+        const now = Date.now();
+        if (coalesceKey && coalesceKey === lastCoalesceKey && now - lastCoalesceAt < 650 && state.historyIndex > 0) {
+            state.history[state.historyIndex] = snapshot;
+            lastCoalesceAt = now;
+            state.dirty = true;
+            return;
+        }
+        lastCoalesceKey = coalesceKey ?? '';
+        lastCoalesceAt = now;
         state.history = state.history.slice(0, Math.max(0, state.historyIndex + 1));
         state.history.push(snapshot);
         if (state.history.length > 50) {
@@ -103,10 +150,10 @@ export function createBuilderStore() {
 
     function selectedBlock(): BlockNode | null {
         if (!state.selectedId) return null;
-        return state.document.blocks.find((b) => b.id === state.selectedId) ?? null;
+        return findBlockById(state.document.blocks, state.selectedId);
     }
 
-    function addBlock(type: string, position?: number): void {
+    function addBlock(type: string, position?: number, parentId?: string | null, slotIndex = 0): void {
         if (state.readOnly) return;
         const def = state.bootstrap?.widgets.find((w) => w.type === type);
         if (!def) return;
@@ -116,12 +163,12 @@ export function createBuilderStore() {
             schema_version: def.schema_version || 1,
             data: JSON.parse(JSON.stringify(def.default_data || {})),
         };
-        const idx = typeof position === 'number'
-            ? Math.max(0, Math.min(position, state.document.blocks.length))
-            : state.document.blocks.length;
-        state.document.blocks.splice(idx, 0, node);
+        if (!insertBlockAt(state.document.blocks, node, position, parentId, slotIndex)) {
+            return;
+        }
         state.selectedId = node.id;
         state.inspectorOpen = true;
+        markFullSync();
         pushHistory();
     }
 
@@ -148,48 +195,49 @@ export function createBuilderStore() {
 
     function deleteBlock(id: string): void {
         if (state.readOnly) return;
-        const idx = state.document.blocks.findIndex((b) => b.id === id);
-        if (idx === -1 || isLocked(state.document.blocks[idx], 'delete')) return;
-        state.document.blocks.splice(idx, 1);
+        const loc = findBlockLocation(state.document.blocks, id);
+        if (!loc || isLocked(loc.list[loc.index], 'delete')) return;
+        const fallbackId = loc.list[loc.index - 1]?.id ?? loc.list[loc.index + 1]?.id ?? loc.parent?.id ?? null;
+        removeBlockById(state.document.blocks, id);
         if (state.selectedId === id) {
-            state.selectedId = state.document.blocks[Math.max(0, idx - 1)]?.id ?? null;
+            state.selectedId = fallbackId;
         }
+        markFullSync();
         pushHistory();
     }
 
     function duplicateBlock(id: string): void {
         if (state.readOnly) return;
-        const idx = state.document.blocks.findIndex((b) => b.id === id);
-        if (idx === -1) return;
-        const copy: BlockNode = JSON.parse(JSON.stringify(state.document.blocks[idx]));
-        copy.id = makeUuid();
-        state.document.blocks.splice(idx + 1, 0, copy);
+        const copy = duplicateBlockById(state.document.blocks, id, makeUuid);
+        if (!copy) return;
         state.selectedId = copy.id;
+        markFullSync();
         pushHistory();
     }
 
-    function moveBlock(id: string, toIndex: number): void {
+    function moveBlock(id: string, toIndex: number, targetParentId?: string | null, targetSlotIndex = 0): void {
         if (state.readOnly) return;
-        const from = state.document.blocks.findIndex((b) => b.id === id);
-        if (from === -1 || isLocked(state.document.blocks[from], 'move')) return;
-        const clamped = Math.max(0, Math.min(toIndex, state.document.blocks.length - 1));
-        if (from === clamped) return;
-        const [item] = state.document.blocks.splice(from, 1);
-        state.document.blocks.splice(clamped, 0, item);
+        const blk = findBlockById(state.document.blocks, id);
+        if (!blk || isLocked(blk, 'move')) return;
+        if (!moveBlockById(state.document.blocks, id, toIndex, targetParentId, targetSlotIndex)) {
+            return;
+        }
+        markFullSync();
         pushHistory();
     }
 
     function updateField(id: string, field: string, value: unknown): void {
         if (state.readOnly) return;
-        const blk = state.document.blocks.find((b) => b.id === id);
+        const blk = findBlockById(state.document.blocks, id);
         if (!blk || (blk.preset_id && blk.sync_mode === 'linked')) return;
         blk.data[field] = value;
-        pushHistory();
+        markBlockDirty(id);
+        pushHistory(`field:${id}:${field}`);
     }
 
     function updateStyle(id: string, prop: string, value: string): void {
         if (state.readOnly) return;
-        const blk = state.document.blocks.find((b) => b.id === id);
+        const blk = findBlockById(state.document.blocks, id);
         if (!blk || isLocked(blk, 'content_only')) return;
         const bp = activeBreakpoint();
         const st = state.styleState;
@@ -198,19 +246,63 @@ export function createBuilderStore() {
         style[bp][st] = style[bp][st] && typeof style[bp][st] === 'object' ? style[bp][st] : {};
         style[bp][st][prop] = value;
         blk.data.style = style;
+        markBlockDirty(id);
+        pushHistory(`style:${id}:${bp}:${st}:${prop}`);
+    }
+
+    function copyBlock(id: string): boolean {
+        const blk = findBlockById(state.document.blocks, id);
+        if (!blk) return false;
+        state.clipboardBlock = JSON.parse(JSON.stringify(blk)) as BlockNode;
+        return true;
+    }
+
+    function pasteBlock(afterId?: string | null): boolean {
+        if (state.readOnly || !state.clipboardBlock) return false;
+        const copy = reassignIds(JSON.parse(JSON.stringify(state.clipboardBlock)) as BlockNode, makeUuid);
+        if (afterId) {
+            const loc = findBlockLocation(state.document.blocks, afterId);
+            if (loc) {
+                loc.list.splice(loc.index + 1, 0, copy);
+                state.selectedId = copy.id;
+                pushHistory();
+                return true;
+            }
+        }
+        state.document.blocks.push(copy);
+        state.selectedId = copy.id;
         pushHistory();
+        return true;
+    }
+
+    function copyStyle(id: string): boolean {
+        const blk = findBlockById(state.document.blocks, id);
+        if (!blk || !blk.data?.style || typeof blk.data.style !== 'object') return false;
+        state.clipboardStyle = JSON.parse(JSON.stringify(blk.data.style)) as Record<string, unknown>;
+        return true;
+    }
+
+    function pasteStyle(id: string): boolean {
+        if (state.readOnly || !state.clipboardStyle) return false;
+        const blk = findBlockById(state.document.blocks, id);
+        if (!blk || isLocked(blk, 'content_only')) return false;
+        blk.data.style = JSON.parse(JSON.stringify(state.clipboardStyle));
+        pushHistory();
+        return true;
     }
 
     function undo(): void {
         if (state.readOnly || state.historyIndex <= 0) return;
         state.historyIndex--;
         state.document.blocks = cloneBlocks(state.history[state.historyIndex]);
+        markFullSync();
     }
 
     function redo(): void {
         if (state.readOnly || state.historyIndex >= state.history.length - 1) return;
         state.historyIndex++;
         state.document.blocks = cloneBlocks(state.history[state.historyIndex]);
+        markFullSync();
     }
 
     return {
@@ -227,6 +319,10 @@ export function createBuilderStore() {
         moveBlock,
         updateField,
         updateStyle,
+        copyBlock,
+        pasteBlock,
+        copyStyle,
+        pasteStyle,
         undo,
         redo,
         pushHistory,

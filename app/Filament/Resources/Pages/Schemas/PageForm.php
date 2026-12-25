@@ -20,7 +20,6 @@ class PageForm
     {
         return $schema->components([
             Section::make('Page Details')
-                ->hiddenOn('edit')
                 ->columnSpanFull()
                 ->columns(4)
                 ->schema([
@@ -44,6 +43,7 @@ class PageForm
                 ]),
 
             Section::make()
+                ->hiddenOn('create')
                 ->columnSpanFull()
                 ->schema([
                     Hidden::make('document.schema_version')
@@ -54,7 +54,7 @@ class PageForm
                 ]),
 
             Section::make('SEO')
-                ->hiddenOn('edit')
+                ->hiddenOn(['create', 'edit'])
                 ->columns(1)
                 ->collapsed()
                 ->schema([

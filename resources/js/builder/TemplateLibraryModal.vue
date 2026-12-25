@@ -56,7 +56,14 @@ function countFor(kind: 'blocks' | 'pages' | 'templates'): number {
 }
 
 function productUrl(template: ProTemplateDefinition): string {
-    return `${(props.marketplaceUrl ?? '').replace(/\/+$/, '')}/products/${template.product_slug}`;
+    const browserUrl = (props.marketplaceBrowserUrl ?? '').replace(/\/+$/, '');
+    if (browserUrl) {
+        return `${browserUrl}?product=${encodeURIComponent(template.product_slug)}`;
+    }
+
+    const marketplaceUrl = (props.marketplaceUrl ?? '').replace(/\/+$/, '');
+
+    return `${marketplaceUrl}/products/${template.product_slug}`;
 }
 
 function blockSummary(template: ProTemplateDefinition): string[] {
@@ -173,7 +180,7 @@ function blockSummary(template: ProTemplateDefinition): string[] {
                                 </button>
 
                                 <a
-                                    v-else-if="marketplaceUrl"
+                                    v-else-if="marketplaceBrowserUrl || marketplaceUrl"
                                     :href="productUrl(template)"
                                     target="_blank"
                                     rel="noopener"

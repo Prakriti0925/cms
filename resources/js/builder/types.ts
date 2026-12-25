@@ -44,6 +44,7 @@ export interface InspectorField {
     options?: Record<string, string>;
     placeholder?: string;
     dynamic_tags?: boolean;
+    schema?: InspectorField[];
 }
 
 export interface WidgetDefinition {
@@ -130,6 +131,7 @@ export interface BuilderBootstrap {
         canvas: string;
         draft_preview: string;
         render: string;
+        render_fragment?: string;
         draft: string;
         publish: string;
         lock_heartbeat: string;

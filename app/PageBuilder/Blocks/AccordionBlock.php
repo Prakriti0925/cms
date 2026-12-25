@@ -48,6 +48,17 @@ class AccordionBlock extends BlockDefinition
 
     public function inspectorFields(): array
     {
-        return [];
+        return [
+            [
+                'name' => 'items',
+                'label' => 'Accordion Items',
+                'type' => 'repeater',
+                'schema' => [
+                    ['name' => 'title', 'label' => 'Title', 'type' => 'text', 'placeholder' => 'Question or heading'],
+                    ['name' => 'open', 'label' => 'Expanded by Default', 'type' => 'toggle'],
+                    ['name' => 'content', 'label' => 'Content', 'type' => 'richtext', 'placeholder' => 'Answer or body...'],
+                ],
+            ],
+        ];
     }
 }

@@ -28,11 +28,10 @@ class PagesTable
             ->filters([
                 TrashedFilter::make(),
             ])
+            ->recordUrl(fn (Page $record): string => route('builder.studio', ['page' => $record->id]))
             ->recordActions([
-                Action::make('visualBuilder')
-                    ->label('Visual Builder')
-                    ->url(fn (Page $record): string => url("/admin/pages/{$record->id}/builder")),
-                EditAction::make(),
+                EditAction::make()
+                    ->url(fn (Page $record): string => route('builder.studio', ['page' => $record->id])),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([

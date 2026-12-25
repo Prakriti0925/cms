@@ -21,8 +21,8 @@ class PricingTableBlock extends BlockDefinition
             'show_billing_toggle' => true,
             'currency' => '$',
             'plans' => [
-                ['name' => 'Starter', 'monthly_price' => '29', 'annual_price' => '24', 'popular' => false, 'features' => ['1 Site', 'Core Blocks'], 'cta_label' => 'Get Started', 'cta_url' => '/pricing'],
-                ['name' => 'Agency', 'monthly_price' => '79', 'annual_price' => '64', 'popular' => true, 'features' => ['Unlimited Sites', 'Pro Blocks Pack', 'Priority Support'], 'cta_label' => 'Choose Agency', 'cta_url' => '/pricing'],
+                ['name' => 'Starter', 'monthly_price' => '29', 'annual_price' => '24', 'popular' => false, 'features' => "1 Site\nCore Blocks", 'cta_label' => 'Get Started', 'cta_url' => '/pricing'],
+                ['name' => 'Agency', 'monthly_price' => '79', 'annual_price' => '64', 'popular' => true, 'features' => "Unlimited Sites\nPro Blocks Pack\nPriority Support", 'cta_label' => 'Choose Agency', 'cta_url' => '/pricing'],
             ],
         ];
     }
@@ -32,6 +32,20 @@ class PricingTableBlock extends BlockDefinition
         return [
             ['name' => 'show_billing_toggle', 'label' => 'Show Monthly/Annual Toggle', 'type' => 'toggle'],
             ['name' => 'currency', 'label' => 'Currency Symbol', 'type' => 'text'],
+            [
+                'name' => 'plans',
+                'label' => 'Plans',
+                'type' => 'repeater',
+                'schema' => [
+                    ['name' => 'name', 'label' => 'Plan Name', 'type' => 'text', 'placeholder' => 'Starter'],
+                    ['name' => 'monthly_price', 'label' => 'Monthly Price', 'type' => 'text', 'placeholder' => '29'],
+                    ['name' => 'annual_price', 'label' => 'Annual Price', 'type' => 'text', 'placeholder' => '24'],
+                    ['name' => 'popular', 'label' => 'Highlight / Popular', 'type' => 'toggle'],
+                    ['name' => 'features', 'label' => 'Features (one per line)', 'type' => 'textarea', 'placeholder' => "Unlimited Sites\nPriority Support"],
+                    ['name' => 'cta_label', 'label' => 'CTA Label', 'type' => 'text', 'placeholder' => 'Get Started'],
+                    ['name' => 'cta_url', 'label' => 'CTA URL', 'type' => 'url', 'placeholder' => '/pricing'],
+                ],
+            ],
         ];
     }
 }

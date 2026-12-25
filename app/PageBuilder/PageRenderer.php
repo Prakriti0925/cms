@@ -62,38 +62,54 @@ class PageRenderer
         ];
 
         $editorMode = (bool) ($context['editor_mode'] ?? false);
+        $indexOffset = is_int($context['block_index_offset'] ?? null) ? $context['block_index_offset'] : 0;
         $dynamicResolver = $this->dynamicFields ?? app(DynamicFieldResolver::class);
         $rendered = [];
         $usedAnchors = [];
 
-        // Batch-load all linked BlockPresets in a single query to eliminate N+1 queries.
+        // Batch-load all linked BlockPresets and referenced GlobalClass slugs recursively to eliminate N+1 queries.
         $linkedPresetIds = [];
-        foreach ($validated['blocks'] as $block) {
-            $presetId = $block['preset_id'] ?? null;
-            $syncMode = (string) ($block['sync_mode'] ?? BlockPreset::SYNC_DETACHED);
-            if ($presetId !== null && $syncMode === BlockPreset::SYNC_LINKED) {
-                $linkedPresetIds[] = (int) $presetId;
+        $referencedSlugs = [];
+        $collectBatchRefs = function (array $items) use (&$collectBatchRefs, &$linkedPresetIds, &$referencedSlugs): void {
+            foreach ($items as $block) {
+                if (! is_array($block)) {
+                    continue;
+                }
+                $presetId = $block['preset_id'] ?? null;
+                $syncMode = (string) ($block['sync_mode'] ?? BlockPreset::SYNC_DETACHED);
+                if ($presetId !== null && $syncMode === BlockPreset::SYNC_LINKED) {
+                    $linkedPresetIds[] = (int) $presetId;
+                }
+
+                $slugs = $block['global_classes'] ?? ($block['data']['global_classes'] ?? []);
+                if (is_array($slugs)) {
+                    foreach ($slugs as $slug) {
+                        if (is_string($slug) && preg_match('/^[a-z][a-z0-9-]*$/i', $slug)) {
+                            $referencedSlugs[] = $slug;
+                        }
+                    }
+                }
+
+                $data = is_array($block['data'] ?? null) ? $block['data'] : [];
+                if (is_array($data['blocks'] ?? null) && $data['blocks'] !== []) {
+                    $collectBatchRefs($data['blocks']);
+                }
+                if (is_array($data['columns'] ?? null)) {
+                    foreach ($data['columns'] as $col) {
+                        if (is_array($col['blocks'] ?? null) && $col['blocks'] !== []) {
+                            $collectBatchRefs($col['blocks']);
+                        }
+                    }
+                }
             }
-        }
+        };
+        $collectBatchRefs($validated['blocks']);
 
         $linkedPresets = $linkedPresetIds !== []
             ? BlockPreset::query()->whereIn('id', array_values(array_unique($linkedPresetIds)))->get()->keyBy('id')
             : collect();
 
         $assetCollector = app(PageAssetCollector::class);
-
-        // Batch-load referenced GlobalClass slugs in a single query.
-        $referencedSlugs = [];
-        foreach ($validated['blocks'] as $block) {
-            $slugs = $block['global_classes'] ?? ($block['data']['global_classes'] ?? []);
-            if (is_array($slugs)) {
-                foreach ($slugs as $slug) {
-                    if (is_string($slug) && preg_match('/^[a-z][a-z0-9-]*$/i', $slug)) {
-                        $referencedSlugs[] = $slug;
-                    }
-                }
-            }
-        }
 
         $globalClasses = ($referencedSlugs !== [] && Schema::hasTable('global_classes'))
             ? GlobalClass::query()->whereIn('slug', array_values(array_unique($referencedSlugs)))->get()
@@ -226,13 +242,14 @@ class PageRenderer
             $styleAttr = $inlineCss !== '' ? ' style="'.e($inlineCss).'"' : '';
             $motionAttr = $motion !== 'none' ? ' data-cms-motion="'.e($motion).'"' : '';
 
+            $displayIndex = $index + $indexOffset;
             $editorAttrs = '';
             if ($editorMode) {
                 $editorAttrs .= sprintf(
                     ' data-cms-block-id="%s" data-cms-block-type="%s" data-cms-block-index="%d"',
                     e($blockId),
                     e($type),
-                    $index
+                    $displayIndex
                 );
 
                 if ($isLinkedPreset) {

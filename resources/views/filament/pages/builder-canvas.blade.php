@@ -7,12 +7,102 @@
         {!! $renderedBlocks !!}
     </article>
 
-    <div id="cms-builder-add-zone" style="margin: 2rem auto; border: 2px dashed #cbd5e1; border-radius: 0.75rem; padding: 2.25rem 1.5rem; text-align: center; background: rgba(248,250,252,0.7);">
-        <div style="display: inline-flex; align-items: center; gap: 0.75rem;">
-            <button type="button" data-open-add="blocks" title="Add Widget" style="width: 40px; height: 40px; border-radius: 9999px; border: 0; background: #e11d48; color: #fff; font-size: 1.5rem; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(225,29,72,0.3);">+</button>
-            <button type="button" data-open-add="library" title="Open Pro Library (Blocks, Pages, Templates)" style="width: 40px; height: 40px; border-radius: 9999px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 1rem; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;">&#128193;</button>
+    <div id="cms-builder-add-zone" style="position: relative; margin: 2rem auto; border: 2px dashed #cbd5e1; border-radius: 0.75rem; padding: 2.25rem 1.5rem; text-align: center; background: rgba(248,250,252,0.7);">
+        <div id="cms-builder-add-default">
+            <div style="display: inline-flex; align-items: center; gap: 0.75rem;">
+                <button type="button" data-open-add="layout-picker" title="Choose Layout (Flexbox or Grid)" style="width: 40px; height: 40px; border-radius: 9999px; border: 0; background: #e11d48; color: #fff; font-size: 1.5rem; line-height: 1; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(225,29,72,0.3);">+</button>
+                <button type="button" data-open-add="library" title="Open Pro Library (Blocks, Pages, Templates)" style="width: 40px; height: 40px; border-radius: 9999px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 1rem; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;">&#128193;</button>
+            </div>
+            <p style="margin: 0.75rem 0 0; font-size: 0.8125rem; color: #64748b; font-weight: 500;">Click <strong>+</strong> or drag a widget here</p>
         </div>
-        <p style="margin: 0.75rem 0 0; font-size: 0.8125rem; color: #64748b; font-weight: 500;">Click <strong>+</strong> or drag a widget here</p>
+
+        <div id="cms-builder-layout-picker" style="display: none;">
+            <button type="button" data-close-picker="true" title="Close" style="position: absolute; top: 0.75rem; right: 0.85rem; background: transparent; border: 0; color: #64748b; font-size: 1.25rem; line-height: 1; cursor: pointer;">&times;</button>
+            <p style="margin: 0 0 1.5rem; font-size: 1rem; color: #334155; font-weight: 500;">Which layout would you like to use?</p>
+            <div style="display: inline-flex; align-items: flex-start; justify-content: center; gap: 2.5rem; flex-wrap: wrap;">
+                <button type="button" data-open-structure="flexbox" class="cms-layout-card" style="background: transparent; border: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding: 0.5rem; border-radius: 0.5rem;">
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px; width: 92px; height: 92px;">
+                        <div style="background: #cfd6dd; border-radius: 2px;"></div>
+                        <div style="display: grid; grid-template-rows: 1fr 1fr; gap: 4px;">
+                            <div style="background: #cfd6dd; border-radius: 2px;"></div>
+                            <div style="background: #cfd6dd; border-radius: 2px;"></div>
+                        </div>
+                    </div>
+                    <span style="font-size: 0.9375rem; color: #334155; font-weight: 500;">Flexbox</span>
+                </button>
+
+                <button type="button" data-open-structure="grid" class="cms-layout-card" style="background: transparent; border: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 0.75rem; padding: 0.5rem; border-radius: 0.5rem;">
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; width: 92px; height: 92px; border: 1.5px dashed #94a3b8; border-radius: 2px; box-sizing: border-box;">
+                        <div style="border-right: 1.5px dashed #94a3b8; border-bottom: 1.5px dashed #94a3b8;"></div>
+                        <div style="border-bottom: 1.5px dashed #94a3b8;"></div>
+                        <div style="border-right: 1.5px dashed #94a3b8;"></div>
+                        <div></div>
+                    </div>
+                    <span style="font-size: 0.9375rem; color: #334155; font-weight: 500;">Grid</span>
+                </button>
+            </div>
+        </div>
+
+        <div id="cms-builder-flexbox-structures" style="display: none;">
+            <button type="button" data-back-picker="true" title="Back" style="position: absolute; top: 0.75rem; left: 0.85rem; background: transparent; border: 0; color: #64748b; font-size: 1.15rem; line-height: 1; cursor: pointer;">&lsaquo;</button>
+            <button type="button" data-close-picker="true" title="Close" style="position: absolute; top: 0.75rem; right: 0.85rem; background: transparent; border: 0; color: #64748b; font-size: 1.25rem; line-height: 1; cursor: pointer;">&times;</button>
+            <p style="margin: 0 0 1.25rem; font-size: 0.95rem; color: #334155; font-weight: 500;">Select your structure</p>
+            <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; max-width: 560px; margin: 0 auto;">
+                <button type="button" data-pick-structure="flex-col" title="Column" style="background: #cfd6dd; border: 0; width: 88px; height: 48px; border-radius: 2px; cursor: pointer; color: #fff; font-size: 1rem; font-weight: 700;">&darr;</button>
+                <button type="button" data-pick-structure="flex-row" title="Row" style="background: #cfd6dd; border: 0; width: 88px; height: 48px; border-radius: 2px; cursor: pointer; color: #fff; font-size: 1rem; font-weight: 700;">&rarr;</button>
+                <button type="button" data-pick-structure="flex-50-50" title="2 Columns (50/50)" style="background: transparent; border: 0; padding: 0; width: 88px; height: 48px; cursor: pointer; display: grid; grid-template-columns: 1fr 1fr; gap: 3px;">
+                    <span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span>
+                </button>
+                <button type="button" data-pick-structure="flex-33-66" title="2 Columns (33/66)" style="background: transparent; border: 0; padding: 0; width: 88px; height: 48px; cursor: pointer; display: grid; grid-template-columns: 1fr 2fr; gap: 3px;">
+                    <span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span>
+                </button>
+                <button type="button" data-pick-structure="flex-4-col" title="4 Columns" style="background: transparent; border: 0; padding: 0; width: 88px; height: 48px; cursor: pointer; display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px;">
+                    <span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span>
+                </button>
+                <button type="button" data-pick-structure="flex-25-50-25" title="3 Columns (25/50/25)" style="background: transparent; border: 0; padding: 0; width: 88px; height: 48px; cursor: pointer; display: grid; grid-template-columns: 1fr 2fr 1fr; gap: 3px;">
+                    <span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span>
+                </button>
+                <button type="button" data-pick-structure="flex-2x2" title="2x2 Wrap" style="background: transparent; border: 0; padding: 0; width: 88px; height: 48px; cursor: pointer; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 3px;">
+                    <span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span>
+                </button>
+                <button type="button" data-pick-structure="flex-2-1" title="2 Top / 1 Bottom" style="background: transparent; border: 0; padding: 0; width: 88px; height: 48px; cursor: pointer; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 3px;">
+                    <span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px; grid-column: span 2;"></span>
+                </button>
+                <button type="button" data-pick-structure="flex-1-2" title="1 Left / 2 Right" style="background: transparent; border: 0; padding: 0; width: 88px; height: 48px; cursor: pointer; display: grid; grid-template-columns: 1fr 1fr; gap: 3px;">
+                    <span style="background: #cfd6dd; border-radius: 2px;"></span>
+                    <span style="display: grid; grid-template-rows: 1fr 1fr; gap: 3px;"><span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span></span>
+                </button>
+                <button type="button" data-pick-structure="flex-3x2" title="3x2 Wrap" style="background: transparent; border: 0; padding: 0; width: 88px; height: 48px; cursor: pointer; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; gap: 3px;">
+                    <span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span><span style="background: #cfd6dd; border-radius: 2px;"></span>
+                </button>
+            </div>
+        </div>
+
+        <div id="cms-builder-grid-structures" style="display: none;">
+            <button type="button" data-back-picker="true" title="Back" style="position: absolute; top: 0.75rem; left: 0.85rem; background: transparent; border: 0; color: #64748b; font-size: 1.15rem; line-height: 1; cursor: pointer;">&lsaquo;</button>
+            <button type="button" data-close-picker="true" title="Close" style="position: absolute; top: 0.75rem; right: 0.85rem; background: transparent; border: 0; color: #64748b; font-size: 1.25rem; line-height: 1; cursor: pointer;">&times;</button>
+            <p style="margin: 0 0 1.25rem; font-size: 0.95rem; color: #334155; font-weight: 500;">Select your structure</p>
+            <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 1rem; max-width: 560px; margin: 0 auto;">
+                <button type="button" data-pick-structure="grid-2x1" title="2 Columns x 1 Row" style="background: transparent; border: 1.5px dashed #94a3b8; padding: 0; width: 88px; height: 48px; cursor: pointer; display: grid; grid-template-columns: 1fr 1fr; box-sizing: border-box;">
+                    <span style="border-right: 1.5px dashed #94a3b8;"></span><span></span>
+                </button>
+                <button type="button" data-pick-structure="grid-1x2" title="1 Column x 2 Rows" style="background: transparent; border: 1.5px dashed #94a3b8; padding: 0; width: 88px; height: 48px; cursor: pointer; display: grid; grid-template-rows: 1fr 1fr; box-sizing: border-box;">
+                    <span style="border-bottom: 1.5px dashed #94a3b8;"></span><span></span>
+                </button>
+                <button type="button" data-pick-structure="grid-3x1" title="3 Columns x 1 Row" style="background: transparent; border: 1.5px dashed #94a3b8; padding: 0; width: 88px; height: 48px; cursor: pointer; display: grid; grid-template-columns: repeat(3, 1fr); box-sizing: border-box;">
+                    <span style="border-right: 1.5px dashed #94a3b8;"></span><span style="border-right: 1.5px dashed #94a3b8;"></span><span></span>
+                </button>
+                <button type="button" data-pick-structure="grid-1x3" title="1 Column x 3 Rows" style="background: transparent; border: 1.5px dashed #94a3b8; padding: 0; width: 88px; height: 48px; cursor: pointer; display: grid; grid-template-rows: repeat(3, 1fr); box-sizing: border-box;">
+                    <span style="border-bottom: 1.5px dashed #94a3b8;"></span><span style="border-bottom: 1.5px dashed #94a3b8;"></span><span></span>
+                </button>
+                <button type="button" data-pick-structure="grid-2x2" title="2 Columns x 2 Rows" style="background: transparent; border: 1.5px dashed #94a3b8; padding: 0; width: 88px; height: 48px; cursor: pointer; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; box-sizing: border-box;">
+                    <span style="border-right: 1.5px dashed #94a3b8; border-bottom: 1.5px dashed #94a3b8;"></span><span style="border-bottom: 1.5px dashed #94a3b8;"></span><span style="border-right: 1.5px dashed #94a3b8;"></span><span></span>
+                </button>
+                <button type="button" data-pick-structure="grid-3x2" title="3 Columns x 2 Rows" style="background: transparent; border: 1.5px dashed #94a3b8; padding: 0; width: 88px; height: 48px; cursor: pointer; display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; box-sizing: border-box;">
+                    <span style="border-right: 1.5px dashed #94a3b8; border-bottom: 1.5px dashed #94a3b8;"></span><span style="border-right: 1.5px dashed #94a3b8; border-bottom: 1.5px dashed #94a3b8;"></span><span style="border-bottom: 1.5px dashed #94a3b8;"></span><span style="border-right: 1.5px dashed #94a3b8;"></span><span style="border-right: 1.5px dashed #94a3b8;"></span><span></span>
+                </button>
+            </div>
+        </div>
     </div>
 
     <style>
@@ -502,6 +592,13 @@
                     return;
                 }
 
+                if (data.type === 'select') {
+                    const payload = data.payload || {};
+                    selectedBlockId = typeof payload.selectedBlockId === 'string' ? payload.selectedBlockId : null;
+                    applySelectionHighlight();
+                    return;
+                }
+
                 if (data.type === 'sync') {
                     const sequence = Number(data.requestId);
                     if (Number.isFinite(sequence) && sequence < lastSyncSequence) return;
@@ -561,11 +658,72 @@
             });
 
             const addZone = document.getElementById('cms-builder-add-zone');
+            const addDefault = document.getElementById('cms-builder-add-default');
+            const layoutPicker = document.getElementById('cms-builder-layout-picker');
+            const flexStructures = document.getElementById('cms-builder-flexbox-structures');
+            const gridStructures = document.getElementById('cms-builder-grid-structures');
+
+            function showAddZoneView(view) {
+                if (addDefault) addDefault.style.display = view === 'default' ? 'block' : 'none';
+                if (layoutPicker) layoutPicker.style.display = view === 'picker' ? 'block' : 'none';
+                if (flexStructures) flexStructures.style.display = view === 'flexbox' ? 'block' : 'none';
+                if (gridStructures) gridStructures.style.display = view === 'grid' ? 'block' : 'none';
+            }
+
+            const structurePresets = {
+                'flex-col': { type: 'flexbox', data: { direction: 'column', wrap: 'nowrap' }, slots: 1 },
+                'flex-row': { type: 'flexbox', data: { direction: 'row', wrap: 'wrap' }, slots: 1 },
+                'flex-50-50': { type: 'flexbox', data: { direction: 'row', wrap: 'wrap' }, slots: 2 },
+                'flex-33-66': { type: 'flexbox', data: { direction: 'row', wrap: 'wrap' }, slots: 2 },
+                'flex-4-col': { type: 'flexbox', data: { direction: 'row', wrap: 'wrap' }, slots: 4 },
+                'flex-25-50-25': { type: 'flexbox', data: { direction: 'row', wrap: 'wrap' }, slots: 3 },
+                'flex-2x2': { type: 'flexbox', data: { direction: 'row', wrap: 'wrap' }, slots: 4 },
+                'flex-2-1': { type: 'flexbox', data: { direction: 'row', wrap: 'wrap' }, slots: 3 },
+                'flex-1-2': { type: 'flexbox', data: { direction: 'row', wrap: 'wrap' }, slots: 2 },
+                'flex-3x2': { type: 'flexbox', data: { direction: 'row', wrap: 'wrap' }, slots: 6 },
+                'grid-2x1': { type: 'grid', data: { columns: 'repeat(2, minmax(0, 1fr))', gap: '1.5rem' }, slots: 2 },
+                'grid-1x2': { type: 'grid', data: { columns: '1fr', gap: '1.5rem' }, slots: 2 },
+                'grid-3x1': { type: 'grid', data: { columns: 'repeat(3, minmax(0, 1fr))', gap: '1.5rem' }, slots: 3 },
+                'grid-1x3': { type: 'grid', data: { columns: '1fr', gap: '1.5rem' }, slots: 3 },
+                'grid-2x2': { type: 'grid', data: { columns: 'repeat(2, minmax(0, 1fr))', gap: '1.5rem' }, slots: 4 },
+                'grid-3x2': { type: 'grid', data: { columns: 'repeat(3, minmax(0, 1fr))', gap: '1.5rem' }, slots: 6 },
+            };
+
             if (addZone) {
                 addZone.addEventListener('click', (e) => {
                     e.stopPropagation();
+                    if (e.target.closest('button[data-close-picker]')) {
+                        showAddZoneView('default');
+                        return;
+                    }
+                    if (e.target.closest('button[data-back-picker]')) {
+                        showAddZoneView('picker');
+                        return;
+                    }
+                    const openStruct = e.target.closest('button[data-open-structure]');
+                    if (openStruct) {
+                        showAddZoneView(openStruct.getAttribute('data-open-structure'));
+                        return;
+                    }
+                    const structBtn = e.target.closest('button[data-pick-structure]');
+                    if (structBtn) {
+                        const key = structBtn.getAttribute('data-pick-structure');
+                        const preset = structurePresets[key];
+                        showAddZoneView('default');
+                        if (preset) {
+                            postToParent('add-layout', { ...preset, structure: key });
+                        }
+                        return;
+                    }
                     const btn = e.target.closest('button[data-open-add]');
-                    postToParent('open-add', { tab: btn ? btn.getAttribute('data-open-add') : 'blocks' });
+                    const tab = btn ? btn.getAttribute('data-open-add') : null;
+                    if (tab === 'layout-picker') {
+                        showAddZoneView('picker');
+                        return;
+                    }
+                    if (tab === 'library') {
+                        postToParent('open-add', { tab: 'library' });
+                    }
                 });
             }
 

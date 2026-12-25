@@ -1,6 +1,8 @@
 @php
     $shareUrl = urlencode(url()->current());
-    $shareTitle = urlencode((string) (($context['post']?->title ?? $context['page']?->title) ?? config('app.name', 'CMS')));
+    $sharePage = $context['page'] ?? null;
+    $sharePost = $context['post'] ?? null;
+    $shareTitle = urlencode((string) (($sharePost?->title ?? $sharePage?->title) ?? config('app.name', 'CMS')));
     $label = (string) ($data['label'] ?? 'Share:');
 @endphp
 

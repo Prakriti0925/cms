@@ -23,7 +23,9 @@
 
     @foreach ($tabs as $tIdx => $tab)
         <div role="tabpanel" x-show="activeTab === {{ $tIdx }}" @if ($isEditor) data-cms-column-slot="{{ $parentBlockId }}:{{ $tIdx }}" @endif>
-            @if (! empty($tab['blocks']) && is_array($tab['blocks']))
+            @if (! empty($tab['content']) && is_string($tab['content']))
+                <div class="cms-tab-content">{!! app(\App\PageBuilder\HtmlSanitizer::class)->sanitize($tab['content']) !!}</div>
+            @elseif (! empty($tab['blocks']) && is_array($tab['blocks']))
                 {!! $renderer->render(['schema_version' => 1, 'blocks' => $tab['blocks']], $context ?? []) !!}
             @endif
         </div>

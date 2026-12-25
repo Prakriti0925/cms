@@ -32,6 +32,18 @@ class CarouselBlock extends BlockDefinition
     public function inspectorFields(): array
     {
         return [
+            [
+                'name' => 'slides',
+                'label' => 'Slides',
+                'type' => 'repeater',
+                'schema' => [
+                    ['name' => 'image_url', 'label' => 'Slide Image', 'type' => 'media'],
+                    ['name' => 'heading', 'label' => 'Heading', 'type' => 'text', 'placeholder' => 'Slide heading'],
+                    ['name' => 'caption', 'label' => 'Caption', 'type' => 'textarea', 'placeholder' => 'Slide caption'],
+                    ['name' => 'cta_label', 'label' => 'CTA Label', 'type' => 'text', 'placeholder' => 'Learn more'],
+                    ['name' => 'cta_url', 'label' => 'CTA URL', 'type' => 'url', 'placeholder' => 'https://...'],
+                ],
+            ],
             ['name' => 'autoplay', 'label' => 'Autoplay', 'type' => 'toggle'],
             ['name' => 'loop', 'label' => 'Loop Slides', 'type' => 'toggle'],
             ['name' => 'show_arrows', 'label' => 'Show Arrows', 'type' => 'toggle'],

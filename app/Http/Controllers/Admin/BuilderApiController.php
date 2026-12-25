@@ -261,6 +261,7 @@ class BuilderApiController extends Controller
                 'canvas' => route('builder.canvas', ['page' => $page->getKey()], false),
                 'draft_preview' => URL::temporarySignedRoute('pages.draft-preview', now()->addHours(24), $params),
                 'render' => route('builder.api.render', ['page' => $page->getKey()], false),
+                'render_fragment' => route('builder.api.render-fragment', ['page' => $page->getKey()], false),
                 'draft' => route('builder.api.draft', ['page' => $page->getKey()], false),
                 'publish' => route('builder.api.publish', ['page' => $page->getKey()], false),
                 'lock_heartbeat' => route('builder.api.lock-heartbeat', ['page' => $page->getKey()], false),
@@ -436,14 +437,66 @@ class BuilderApiController extends Controller
         }
 
         $collector->reset();
-        $fragments = $renderer->renderBlockHtml($sanitized, [
-            'page' => $page,
-            'editor_mode' => (bool) ($validated['editor_mode'] ?? true),
-        ]);
+        $hasCrossBlockDependency = false;
+        foreach ($sanitized['blocks'] as $blk) {
+            if (($blk['type'] ?? null) === 'table_of_contents') {
+                $hasCrossBlockDependency = true;
+                break;
+            }
+        }
+
+        if ($hasCrossBlockDependency) {
+            $fragments = $renderer->renderBlockHtml($sanitized, [
+                'page' => $page,
+                'editor_mode' => (bool) ($validated['editor_mode'] ?? true),
+            ]);
+            $fragmentHtml = $fragments[$targetIndex] ?? '';
+        } else {
+            // Render ONLY the target root block subtree while compiling full-page CSS so sibling styles stay intact.
+            $singleDoc = [
+                'schema_version' => $sanitized['schema_version'],
+                'blocks' => [$sanitized['blocks'][$targetIndex]],
+            ];
+            $fragments = $renderer->renderBlockHtml($singleDoc, [
+                'page' => $page,
+                'editor_mode' => (bool) ($validated['editor_mode'] ?? true),
+                'block_index_offset' => $targetIndex,
+            ]);
+            $fragmentHtml = $fragments[0] ?? '';
+
+            // Ensure compiled CSS covers all document blocks + referenced GlobalClasses.
+            $referencedSlugs = [];
+            $collectSlugs = static function (array $items) use (&$collectSlugs, &$referencedSlugs): void {
+                foreach ($items as $item) {
+                    if (! is_array($item)) {
+                        continue;
+                    }
+                    $slugs = $item['global_classes'] ?? ($item['data']['global_classes'] ?? []);
+                    if (is_array($slugs)) {
+                        foreach ($slugs as $slug) {
+                            if (is_string($slug) && preg_match('/^[a-z][a-z0-9-]*$/i', $slug)) {
+                                $referencedSlugs[] = $slug;
+                            }
+                        }
+                    }
+                    if (is_array($item['data']['blocks'] ?? null)) {
+                        $collectSlugs($item['data']['blocks']);
+                    }
+                }
+            };
+            $collectSlugs($sanitized['blocks']);
+            $globalClasses = ($referencedSlugs !== [] && Schema::hasTable('global_classes'))
+                ? GlobalClass::query()->whereIn('slug', array_values(array_unique($referencedSlugs)))->get()
+                : collect();
+            $fullCss = \App\PageBuilder\BlockStyleHelper::compilePageCss($sanitized['blocks'], $globalClasses);
+            if ($fullCss !== '') {
+                $collector->addCompiledCss($fullCss);
+            }
+        }
 
         $payload = [
             'blockId' => $blockId,
-            'html' => $fragments[$targetIndex] ?? '',
+            'html' => $fragmentHtml,
             'css' => $collector->compiledCss(),
             'assets' => $collector->manifest(),
             'schemaVersion' => $sanitized['schema_version'],
@@ -921,55 +974,114 @@ class BuilderApiController extends Controller
     private function sanitizeIncomingDocument(array $document, Page $page): array
     {
         $sanitizer = app(HtmlSanitizer::class);
+        $registry = app(BlockRegistry::class);
         $canManageCustomCode = Gate::allows('manageCustomCode', Page::class);
         $canLock = Gate::allows('lockBlocks', Page::class);
+
+        // Index existing document blocks recursively by ID so nested locks/custom_css are preserved.
         $existingById = [];
-        foreach (($page->document['blocks'] ?? []) as $eb) {
-            if (is_array($eb) && ! empty($eb['id'])) {
-                $existingById[(string) $eb['id']] = $eb;
-            }
-        }
-
-        $cleaned = [];
-        foreach (($document['blocks'] ?? []) as $block) {
-            if (! is_array($block) || empty($block['type']) || ! is_string($block['type'])) {
-                continue;
-            }
-
-            $id = is_string($block['id'] ?? null) && $block['id'] !== '' ? $block['id'] : Str::uuid()->toString();
-            $data = is_array($block['data'] ?? null) ? $block['data'] : [];
-            $data = $this->sanitizeBlockData(
-                $data,
-                app(BlockRegistry::class)->get($block['type']),
-                $sanitizer,
-            );
-
-            // Enforce manageCustomCode server-side
-            if (! $canManageCustomCode) {
-                if (isset($existingById[$id]['data']['custom_css'])) {
-                    $data['custom_css'] = $existingById[$id]['data']['custom_css'];
-                } else {
-                    unset($data['custom_css']);
+        $indexExisting = static function (array $items) use (&$indexExisting, &$existingById): void {
+            foreach ($items as $eb) {
+                if (! is_array($eb)) {
+                    continue;
+                }
+                if (! empty($eb['id']) && is_string($eb['id'])) {
+                    $existingById[$eb['id']] = $eb;
+                }
+                $ebData = is_array($eb['data'] ?? null) ? $eb['data'] : [];
+                if (is_array($ebData['blocks'] ?? null)) {
+                    $indexExisting($ebData['blocks']);
+                }
+                if (is_array($ebData['columns'] ?? null)) {
+                    foreach ($ebData['columns'] as $col) {
+                        if (is_array($col['blocks'] ?? null)) {
+                            $indexExisting($col['blocks']);
+                        }
+                    }
                 }
             }
+        };
+        $indexExisting(is_array($page->document['blocks'] ?? null) ? $page->document['blocks'] : []);
 
-            // Enforce lockBlocks server-side (non-admins cannot strip or alter locks)
-            if (! $canLock) {
-                if (isset($existingById[$id]['locks'])) {
-                    $block['locks'] = $existingById[$id]['locks'];
-                } else {
-                    unset($block['locks']);
+        $sanitizeList = function (array $items) use (&$sanitizeList, $registry, $sanitizer, $canManageCustomCode, $canLock, $existingById): array {
+            $cleaned = [];
+            foreach ($items as $block) {
+                if (! is_array($block) || empty($block['type']) || ! is_string($block['type'])) {
+                    continue;
                 }
+
+                $id = is_string($block['id'] ?? null) && $block['id'] !== '' ? $block['id'] : Str::uuid()->toString();
+                $data = is_array($block['data'] ?? null) ? $block['data'] : [];
+                $data = $this->sanitizeBlockData(
+                    $data,
+                    $registry->get($block['type']),
+                    $sanitizer,
+                );
+
+                // Recursively sanitize nested child blocks (data.blocks and data.columns[].blocks).
+                if (is_array($data['blocks'] ?? null)) {
+                    $data['blocks'] = $sanitizeList($data['blocks']);
+                }
+                if (is_array($data['columns'] ?? null)) {
+                    foreach ($data['columns'] as $cIdx => $col) {
+                        if (is_array($col) && is_array($col['blocks'] ?? null)) {
+                            $data['columns'][$cIdx]['blocks'] = $sanitizeList($col['blocks']);
+                        }
+                    }
+                }
+
+                // Enforce manageCustomCode server-side at every depth
+                if (! $canManageCustomCode) {
+                    if (isset($existingById[$id]['data']['custom_css'])) {
+                        $data['custom_css'] = $existingById[$id]['data']['custom_css'];
+                    } else {
+                        unset($data['custom_css']);
+                    }
+                }
+
+                // Enforce lockBlocks server-side at every depth (non-admins cannot strip or alter locks)
+                if (! $canLock) {
+                    if (isset($existingById[$id]['locks'])) {
+                        $block['locks'] = $existingById[$id]['locks'];
+                    } else {
+                        unset($block['locks']);
+                    }
+                }
+
+                $block['id'] = $id;
+                $block['data'] = $data;
+                $cleaned[] = $block;
             }
 
-            $block['id'] = $id;
-            $block['data'] = $data;
-            $cleaned[] = $block;
-        }
+            return $cleaned;
+        };
+
+        $cleaned = $sanitizeList(is_array($document['blocks'] ?? null) ? $document['blocks'] : []);
 
         return [
             'schema_version' => (int) ($document['schema_version'] ?? DocumentSchema::CURRENT_VERSION),
             'blocks' => VisualPageBuilder::snapshotDetachedPresets($cleaned),
         ];
+    }
+
+    public function listMedia(Request $request): JsonResponse
+    {
+        Gate::authorize('viewAny', Page::class);
+
+        $q = trim((string) $request->query('q', ''));
+        $items = Media::query()
+            ->when($q !== '', fn ($query) => $query->where('filename', 'like', '%'.$q.'%'))
+            ->latest('id')
+            ->limit(24)
+            ->get()
+            ->map(static fn (Media $media): array => [
+                'id' => $media->id,
+                'filename' => $media->filename,
+                'url' => \Illuminate\Support\Facades\Storage::disk($media->disk ?: 'public')->url($media->path),
+                'alt' => $media->alt ?? '',
+            ])
+            ->values();
+
+        return response()->json(['items' => $items]);
     }
 }

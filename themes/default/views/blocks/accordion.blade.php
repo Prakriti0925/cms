@@ -10,7 +10,9 @@
         <details @if (! empty($item['open'])) open @endif style="border: 1px solid var(--cms-color-border, #e2e8f0); border-radius: var(--cms-radius, 0.375rem); padding: 0.75rem 1rem;">
             <summary style="cursor: pointer; font-weight: 600;">{{ $item['title'] ?? 'Item '.($iIdx + 1) }}</summary>
             <div style="margin-top: 0.75rem;" @if ($isEditor) data-cms-column-slot="{{ $parentBlockId }}:{{ $iIdx }}" @endif>
-                @if (! empty($item['blocks']) && is_array($item['blocks']))
+                @if (! empty($item['content']) && is_string($item['content']))
+                    <div class="cms-accordion-content">{!! app(\App\PageBuilder\HtmlSanitizer::class)->sanitize($item['content']) !!}</div>
+                @elseif (! empty($item['blocks']) && is_array($item['blocks']))
                     {!! $renderer->render(['schema_version' => 1, 'blocks' => $item['blocks']], $context ?? []) !!}
                 @endif
             </div>

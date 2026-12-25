@@ -1,10 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import BlockInspector from './BlockInspector.vue';
+import BuilderTopBar from './BuilderTopBar.vue';
+import CanvasViewport from './CanvasViewport.vue';
+import { focusFirstIn, trapFocusKeydown } from './focusTrap';
+import OutlineTree from './OutlineTree.vue';
 import PageSettingsPanel from './PageSettingsPanel.vue';
 import TemplateLibraryModal from './TemplateLibraryModal.vue';
+import WidgetLibrary from './WidgetLibrary.vue';
 import type { ProTemplateDefinition } from './types';
 import { createBuilderStore } from './store';
+import { findBlockLocation } from './tree';
 import {
     BRIDGE_CHANNEL,
     BRIDGE_PROTOCOL_VERSION,
@@ -28,8 +34,8 @@ const props = defineProps<{
 const store = createBuilderStore();
 const { state } = store;
 
-const canvasFrame = ref<HTMLIFrameElement | null>(null);
-const canvasWrap = ref<HTMLElement | null>(null);
+const canvasViewportRef = ref<{ getIframe: () => HTMLIFrameElement | null } | null>(null);
+const canvasFrame = computed(() => canvasViewportRef.value?.getIframe() ?? null);
 const sidebarRef = ref<HTMLElement | null>(null);
 const sidebarHeight = ref<number | null>(null);
 const containerWidth = ref(500);
@@ -38,6 +44,7 @@ const selectedCategory = ref('all');
 const draggingType = ref<string | null>(null);
 const outlineDragId = ref<string | null>(null);
 const outlineDragOverId = ref<string | null>(null);
+const outlineDragOverMode = ref<'before' | 'inside' | null>(null);
 const libraryModalOpen = ref(false);
 
 function insertProTemplate(template: ProTemplateDefinition): void {
@@ -51,16 +58,16 @@ const saveMenuOpen = ref(false);
 const saveMenuButton = ref<HTMLButtonElement | null>(null);
 const saveMenuPos = ref({ top: 0, right: 0 });
 
-function toggleSaveMenu(): void {
+function toggleSaveMenu(rect?: DOMRect | null): void {
     if (saveMenuOpen.value) {
         saveMenuOpen.value = false;
         return;
     }
-    const rect = saveMenuButton.value?.getBoundingClientRect();
-    if (rect) {
+    const targetRect = rect ?? saveMenuButton.value?.getBoundingClientRect();
+    if (targetRect) {
         saveMenuPos.value = {
-            top: Math.round(rect.bottom + 6),
-            right: Math.round(window.innerWidth - rect.right),
+            top: Math.round(targetRect.bottom + 6),
+            right: Math.round(window.innerWidth - targetRect.right),
         };
     }
     saveMenuOpen.value = true;
@@ -121,29 +128,45 @@ function onOutlineDragStart(event: DragEvent, blockId: string): void {
     }
 }
 
-function onOutlineDragOver(blockId: string): void {
+function onOutlineDragOver(blockId: string, mode: 'before' | 'inside' = 'before'): void {
     if (outlineDragId.value && outlineDragId.value !== blockId) {
         outlineDragOverId.value = blockId;
+        outlineDragOverMode.value = mode;
     }
 }
 
-function onOutlineDrop(blockId: string): void {
+function onOutlineDrop(blockId: string, mode: 'before' | 'inside' = 'before'): void {
     const draggedId = outlineDragId.value;
     outlineDragId.value = null;
     outlineDragOverId.value = null;
+    outlineDragOverMode.value = null;
 
     if (!draggedId || draggedId === blockId) return;
 
-    const toIndex = state.document.blocks.findIndex((block) => block.id === blockId);
-    if (toIndex !== -1) {
-        store.moveBlock(draggedId, toIndex);
-        previewOrderOnCanvas();
+    if (mode === 'inside') {
+        store.moveBlock(draggedId, 9999, blockId, 0);
+        return;
     }
+
+    const targetLoc = findBlockLocation(state.document.blocks, blockId);
+    if (!targetLoc) return;
+    const parentId = targetLoc.parent ? targetLoc.parent.id : null;
+    store.moveBlock(draggedId, targetLoc.index, parentId, 0);
+}
+
+function onOutlineDropRoot(): void {
+    const draggedId = outlineDragId.value;
+    outlineDragId.value = null;
+    outlineDragOverId.value = null;
+    outlineDragOverMode.value = null;
+    if (!draggedId) return;
+    store.moveBlock(draggedId, state.document.blocks.length, null, 0);
 }
 
 function onOutlineDragEnd(): void {
     outlineDragId.value = null;
     outlineDragOverId.value = null;
+    outlineDragOverMode.value = null;
 }
 
 const filteredWidgets = computed(() => {
@@ -179,7 +202,9 @@ let renderTimer: number | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let sidebarObserver: ResizeObserver | null = null;
 let renderSequence = 0;
+let documentMutationVersion = 0;
 let lockTimer: number | null = null;
+let autosaveTimer: number | null = null;
 
 class BuilderApiError extends Error {
     constructor(
@@ -256,12 +281,63 @@ function previewOrderOnCanvas(): void {
     );
 }
 
-async function syncCanvas(): Promise<void> {
+async function syncCanvas(forceFull = false): Promise<void> {
     const frame = canvasFrame.value;
     if (!state.bootstrap || !frame?.contentWindow) return;
 
     const sequence = ++renderSequence;
     const requestId = String(sequence);
+
+    const fragmentUrl = state.bootstrap.urls.render_fragment;
+    const patchBlockId = !forceFull && !state.forceFullSync ? state.pendingPatchBlockId : null;
+    state.pendingPatchBlockId = null;
+    state.forceFullSync = false;
+
+    if (patchBlockId && fragmentUrl) {
+        try {
+            const res = await apiJson<BuilderRenderResponse>(fragmentUrl, 'POST', {
+                document: state.document,
+                editor_mode: state.mode === 'edit',
+                block_id: patchBlockId,
+                document_revision: state.documentRevision,
+                request_id: requestId,
+            });
+
+            if (sequence !== renderSequence) return;
+            if (res.protocolVersion !== BRIDGE_PROTOCOL_VERSION || res.requestId !== requestId) {
+                throw new Error('The fragment response does not match the active protocol request.');
+            }
+
+            const fragmentHtml = res.payload?.html ?? res.html;
+            if (typeof fragmentHtml !== 'string') {
+                throw new Error('Invalid fragment HTML payload.');
+            }
+
+            frame.contentWindow?.postMessage(
+                createBridgeMessage({
+                    channel: BRIDGE_CHANNEL,
+                    protocolVersion: BRIDGE_PROTOCOL_VERSION,
+                    type: 'sync',
+                    requestId,
+                    documentRevision: res.documentRevision,
+                    payload: {
+                        full: false,
+                        blocks: { [patchBlockId]: fragmentHtml },
+                        css: res.payload?.css ?? res.css,
+                        selectedBlockId: state.selectedId,
+                        mode: state.mode,
+                        order: state.document.blocks.map((block) => block.id),
+                    },
+                    error: null,
+                }),
+                window.location.origin,
+            );
+            return;
+        } catch {
+            if (sequence !== renderSequence) return;
+            // Safe fallback to full render if fragment patching fails
+        }
+    }
 
     try {
         const res = await apiJson<BuilderRenderResponse>(state.bootstrap.urls.render, 'POST', {
@@ -318,9 +394,101 @@ async function syncCanvas(): Promise<void> {
     }
 }
 
+function postSelectionToCanvas(blockId: string | null): void {
+    const frame = canvasFrame.value;
+    if (!state.bootstrap || !frame?.contentWindow) return;
+
+    frame.contentWindow.postMessage(
+        createBridgeMessage({
+            channel: BRIDGE_CHANNEL,
+            protocolVersion: BRIDGE_PROTOCOL_VERSION,
+            type: 'select',
+            requestId: String(++renderSequence),
+            documentRevision: state.documentRevision,
+            payload: {
+                selectedBlockId: blockId,
+            },
+            error: null,
+        }),
+        window.location.origin,
+    );
+}
+
+const recoverySnapshot = ref<{ blocks: unknown[]; savedAt: string } | null>(null);
+
+function recoveryStorageKey(): string | null {
+    const pageId = state.bootstrap?.page.id;
+    return pageId ? `cms_builder_recovery_${pageId}` : null;
+}
+
+function saveLocalRecovery(): void {
+    const key = recoveryStorageKey();
+    if (!key || !state.dirty) return;
+    try {
+        localStorage.setItem(key, JSON.stringify({
+            documentRevision: state.documentRevision,
+            blocks: state.document.blocks,
+            savedAt: new Date().toISOString(),
+        }));
+    } catch {
+        // Ignore storage quota errors
+    }
+}
+
+function clearLocalRecovery(): void {
+    const key = recoveryStorageKey();
+    recoverySnapshot.value = null;
+    if (!key) return;
+    try {
+        localStorage.removeItem(key);
+    } catch {
+        // Ignore storage errors
+    }
+}
+
+function checkLocalRecovery(): void {
+    const key = recoveryStorageKey();
+    if (!key) return;
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as { documentRevision?: number; blocks?: unknown[]; savedAt?: string };
+        if (
+            Array.isArray(parsed.blocks) &&
+            parsed.documentRevision === state.documentRevision &&
+            JSON.stringify(parsed.blocks) !== JSON.stringify(state.document.blocks)
+        ) {
+            recoverySnapshot.value = {
+                blocks: parsed.blocks,
+                savedAt: parsed.savedAt || '',
+            };
+        } else {
+            localStorage.removeItem(key);
+        }
+    } catch {
+        // Ignore corrupt storage
+    }
+}
+
+function restoreLocalRecovery(): void {
+    if (!recoverySnapshot.value || state.readOnly) return;
+    state.document.blocks = JSON.parse(JSON.stringify(recoverySnapshot.value.blocks));
+    store.pushHistory();
+    recoverySnapshot.value = null;
+    state.statusMessage = 'Restored unsaved local draft';
+}
+
+function handleBeforeUnload(event: BeforeUnloadEvent): void {
+    if (!state.dirty) return;
+    event.preventDefault();
+    event.returnValue = '';
+}
+
 function scheduleSync(): void {
+    documentMutationVersion++;
     if (renderTimer !== null) window.clearTimeout(renderTimer);
     renderTimer = window.setTimeout(() => void syncCanvas(), 120);
+    saveLocalRecovery();
     // Sync blocks back to Filament CreatePage/EditPage Livewire form state
     const lw = (window as any).Livewire;
     if (lw && typeof lw.dispatch === 'function') {
@@ -332,7 +500,8 @@ function scheduleSync(): void {
 }
 
 watch(() => state.document.blocks, scheduleSync, { deep: true });
-watch(() => [state.selectedId, state.mode], () => void syncCanvas());
+watch(() => state.mode, () => void syncCanvas(true));
+watch(() => state.selectedId, (id) => postSelectionToCanvas(id));
 
 function handleMutationError(error: unknown): void {
     if (error instanceof BuilderApiError) {
@@ -351,8 +520,10 @@ function handleMutationError(error: unknown): void {
     state.statusMessage = error instanceof Error ? error.message : 'Request failed.';
 }
 
+let reloadingAfterLock = false;
+
 async function heartbeatLock(): Promise<void> {
-    if (!state.bootstrap) return;
+    if (!state.bootstrap || reloadingAfterLock) return;
     try {
         const res = await apiJson<{
             acquired: boolean;
@@ -364,12 +535,31 @@ async function heartbeatLock(): Promise<void> {
         const wasReadOnly = state.readOnly;
         state.lockToken = res.token;
         state.lockOwnerName = res.owner_name || '';
+
+        if (wasReadOnly) {
+            reloadingAfterLock = true;
+            try {
+                const latest = await apiJson<BuilderBootstrap>(props.bootstrapUrl);
+                store.init(latest);
+                state.lockToken = latest.lock?.token ?? res.token;
+                state.readOnly = false;
+                state.mode = 'edit';
+                state.statusMessage = `Edit lock acquired — synced latest draft v${state.documentRevision}`;
+                checkLocalRecovery();
+                await syncCanvas(true);
+            } catch (refreshError) {
+                state.readOnly = true;
+                state.mode = 'preview';
+                state.statusMessage = 'Lock acquired, but failed to load latest draft: ' +
+                    (refreshError instanceof Error ? refreshError.message : 'network error');
+            } finally {
+                reloadingAfterLock = false;
+            }
+            return;
+        }
+
         state.readOnly = false;
         state.bootstrap.lock.acquired = true;
-        if (wasReadOnly) {
-            state.mode = 'edit';
-            state.statusMessage = 'Edit lock acquired';
-        }
     } catch (error) {
         if (error instanceof BuilderApiError && error.status === 423) {
             state.readOnly = true;
@@ -380,24 +570,68 @@ async function heartbeatLock(): Promise<void> {
     }
 }
 
-async function reloadLatestDraft(): Promise<void> {
-    if (!state.bootstrap || state.loadingLatest || state.saving) return;
-    if (
-        state.dirty &&
-        !window.confirm('Reload the latest draft? Your unsaved changes will be discarded.')
-    ) {
-        return;
+const confirmDialogRef = ref<HTMLElement | null>(null);
+let previouslyFocusedEl: HTMLElement | null = null;
+
+const confirmDialog = ref<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    inputValue?: string;
+    inputPlaceholder?: string;
+    onConfirm: (value?: string) => void;
+} | null>(null);
+
+watch(confirmDialog, (next, prev) => {
+    if (next && !prev) {
+        previouslyFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        void nextTick(() => focusFirstIn(confirmDialogRef.value));
+    } else if (!next && prev) {
+        const target = previouslyFocusedEl;
+        previouslyFocusedEl = null;
+        if (target && document.contains(target)) {
+            void nextTick(() => target.focus());
+        }
     }
+});
+
+function requestConfirm(title: string, message: string, confirmLabel: string, onConfirm: () => void): void {
+    confirmDialog.value = { title, message, confirmLabel, onConfirm };
+}
+
+function requestPrompt(title: string, message: string, defaultValue: string, confirmLabel: string, onConfirm: (value: string) => void): void {
+    confirmDialog.value = {
+        title,
+        message,
+        confirmLabel,
+        inputValue: defaultValue,
+        inputPlaceholder: defaultValue,
+        onConfirm: (val) => {
+            const trimmed = (val ?? '').trim();
+            if (trimmed) onConfirm(trimmed);
+        },
+    };
+}
+
+function runConfirmedAction(): void {
+    const dialog = confirmDialog.value;
+    confirmDialog.value = null;
+    if (dialog) dialog.onConfirm(dialog.inputValue);
+}
+
+async function performReloadLatestDraft(): Promise<void> {
+    if (!state.bootstrap || state.loadingLatest || state.saving) return;
 
     state.loadingLatest = true;
     try {
         const data = await apiJson<BuilderBootstrap>(props.bootstrapUrl);
         store.init(data);
+        clearLocalRecovery();
         rightPaneMode.value = 'block';
         state.statusMessage = state.readOnly
             ? `${state.lockOwnerName || 'Another editor'} is editing this page.`
             : `Loaded latest draft v${state.documentRevision}`;
-        await syncCanvas();
+        await syncCanvas(true);
     } catch (error) {
         state.statusMessage = 'Could not reload the latest draft: ' +
             (error instanceof Error ? error.message : 'request failed');
@@ -406,12 +640,27 @@ async function reloadLatestDraft(): Promise<void> {
     }
 }
 
+async function reloadLatestDraft(): Promise<void> {
+    if (!state.bootstrap || state.loadingLatest || state.saving) return;
+    if (state.dirty) {
+        requestConfirm(
+            'Reload latest draft?',
+            'Your local unsaved changes will be discarded and replaced with the latest server draft.',
+            'Discard & Reload',
+            () => void performReloadLatestDraft(),
+        );
+        return;
+    }
+    await performReloadLatestDraft();
+}
+
 async function saveDraft(): Promise<void> {
-    if (!state.bootstrap) return;
+    if (!state.bootstrap || state.saving) return;
     if (state.readOnly) {
         state.statusMessage = `${state.lockOwnerName || 'Another editor'} is editing this page.`;
         return;
     }
+    const savingMutationVersion = documentMutationVersion;
     state.saving = true;
     try {
         const res = await apiJson<{ revision_version: number; saved_at: string; document_revision?: number }>(
@@ -427,7 +676,12 @@ async function saveDraft(): Promise<void> {
         if (Number.isInteger(res.document_revision)) {
             state.documentRevision = res.document_revision as number;
         }
-        state.dirty = false;
+        if (documentMutationVersion === savingMutationVersion) {
+            state.dirty = false;
+            clearLocalRecovery();
+        } else {
+            saveLocalRecovery();
+        }
         state.conflict = false;
         state.conflictRevision = null;
         state.statusMessage = `Draft v${res.revision_version} saved at ${res.saved_at}`;
@@ -440,27 +694,43 @@ async function saveDraft(): Promise<void> {
 
 async function saveSelectedAsTemplate(): Promise<void> {
     if (!state.bootstrap || !selectedBlock.value) return;
-    const name = window.prompt('Save block as reusable preset:', `${selectedWidget.value?.label ?? selectedBlock.value.type} Preset`);
-    if (!name) return;
-    const res = await apiJson<{ name: string }>(state.bootstrap.urls.presets, 'POST', {
-        name,
-        block: selectedBlock.value,
-    });
-    state.statusMessage = `Saved preset: ${res.name}`;
+    const defaultName = `${selectedWidget.value?.label ?? selectedBlock.value.type} Preset`;
+    const blockSnapshot = selectedBlock.value;
+    requestPrompt(
+        'Save block as reusable preset',
+        'Enter a name for this reusable preset:',
+        defaultName,
+        'Save Preset',
+        async (name) => {
+            if (!state.bootstrap) return;
+            const res = await apiJson<{ name: string }>(state.bootstrap.urls.presets, 'POST', {
+                name,
+                block: blockSnapshot,
+            });
+            state.statusMessage = `Saved preset: ${res.name}`;
+        },
+    );
 }
 
 async function restoreRevision(revisionId: number): Promise<void> {
     if (!state.bootstrap) return;
-    if (!window.confirm('Load this revision into the canvas?')) return;
-    const res = await apiJson<{ title: string; version: number; document: typeof state.document }>(
-        `${state.bootstrap.urls.restore_base}/${revisionId}/restore`,
-        'POST',
+    requestConfirm(
+        'Restore revision?',
+        'Load this revision into the canvas? You can undo this change before saving.',
+        'Restore Revision',
+        async () => {
+            if (!state.bootstrap) return;
+            const res = await apiJson<{ title: string; version: number; document: typeof state.document }>(
+                `${state.bootstrap.urls.restore_base}/${revisionId}/restore`,
+                'POST',
+            );
+            state.bootstrap.page.title = res.title;
+            state.document = res.document;
+            state.selectedId = null;
+            store.pushHistory();
+            state.statusMessage = `Loaded revision v${res.version}`;
+        },
     );
-    state.bootstrap.page.title = res.title;
-    state.document = res.document;
-    state.selectedId = null;
-    store.pushHistory();
-    state.statusMessage = `Loaded revision v${res.version}`;
 }
 
 function applyRawJson(event: Event): void {
@@ -472,7 +742,7 @@ function applyRawJson(event: Event): void {
             store.pushHistory();
         }
     } catch {
-        window.alert('Block data must be valid JSON.');
+        state.statusMessage = 'Invalid JSON: block data must be valid JSON.';
     }
 }
 
@@ -519,6 +789,7 @@ async function confirmPublish(): Promise<void> {
         }
         state.bootstrap.page.status = 'published';
         state.dirty = false;
+        clearLocalRecovery();
         state.conflict = false;
         state.conflictRevision = null;
         state.healthDrawerOpen = false;
@@ -548,18 +819,36 @@ function handleCanvasDrop(event: DragEvent): void {
         return;
     }
     let position = state.document.blocks.length;
+    let targetParentId: string | null = null;
+    let targetSlotIndex = 0;
+
     const iframe = canvasFrame.value;
     if (iframe?.contentDocument) {
         const rect = iframe.getBoundingClientRect();
         const x = (event.clientX - rect.left) / scaleFactor.value;
         const y = (event.clientY - rect.top) / scaleFactor.value;
         const hit = iframe.contentDocument.elementFromPoint(x, y);
-        const blockEl = hit?.closest('[data-cms-block-id]');
-        if (blockEl) {
-            position = Number(blockEl.getAttribute('data-cms-block-index')) + 1;
+        const slotEl = hit?.closest('[data-cms-column-slot]');
+        if (slotEl) {
+            const rawSlot = slotEl.getAttribute('data-cms-column-slot') || '';
+            const sep = rawSlot.lastIndexOf(':');
+            if (sep > 0) {
+                targetParentId = rawSlot.slice(0, sep);
+                targetSlotIndex = Number(rawSlot.slice(sep + 1)) || 0;
+            }
+        } else {
+            const blockEl = hit?.closest('[data-cms-block-id]');
+            if (blockEl) {
+                position = Number(blockEl.getAttribute('data-cms-block-index')) + 1;
+            }
         }
     }
-    store.addBlock(type, position);
+
+    if (targetParentId) {
+        store.addBlock(type, undefined, targetParentId, targetSlotIndex);
+    } else {
+        store.addBlock(type, position);
+    }
     openInspector('block');
     draggingType.value = null;
 }
@@ -579,7 +868,7 @@ function onMessage(event: MessageEvent): void {
     const msg: CanvasBridgeMessage = event.data;
 
     if (msg.type === 'ready' || msg.type === 'force-sync') {
-        void syncCanvas();
+        void syncCanvas(true);
     } else if (msg.type === 'protocol-error') {
         state.statusMessage = 'Canvas protocol error: ' + String(msg.payload.message ?? 'unsupported protocol');
     } else if (msg.type === 'error') {
@@ -599,6 +888,93 @@ function onMessage(event: MessageEvent): void {
     } else if (msg.type === 'reorder-block' && typeof msg.payload.blockId === 'string') {
         store.moveBlock(msg.payload.blockId, Number(msg.payload.position ?? 0));
         previewOrderOnCanvas();
+    } else if (msg.type === 'add-layout' && typeof msg.payload.type === 'string') {
+        if (!state.readOnly) {
+            store.addBlock(msg.payload.type);
+            const added = store.selectedBlock();
+            if (added) {
+                if (msg.payload.data && typeof msg.payload.data === 'object') {
+                    Object.entries(msg.payload.data as Record<string, unknown>).forEach(([k, v]) => {
+                        store.updateField(added.id, k, v);
+                    });
+                }
+
+                const makeSlot = (width?: string) => ({
+                    id: typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                        ? crypto.randomUUID()
+                        : 'blk-' + Math.random().toString(36).slice(2, 10),
+                    type: 'div_block',
+                    data: { tag: 'div', blocks: [] },
+                    style: width ? { base: { normal: { width } } } : {},
+                });
+
+                const structure = String(msg.payload.structure ?? '');
+                let childBlocks: Record<string, unknown>[] = [];
+
+                if (structure === 'flex-col' || structure === 'flex-row') {
+                    childBlocks = [makeSlot('100%')];
+                } else if (structure === 'flex-50-50') {
+                    childBlocks = [makeSlot('48%'), makeSlot('48%')];
+                } else if (structure === 'flex-33-66') {
+                    childBlocks = [makeSlot('32%'), makeSlot('65%')];
+                } else if (structure === 'flex-4-col') {
+                    childBlocks = [
+                        makeSlot('23%'),
+                        makeSlot('23%'),
+                        makeSlot('23%'),
+                        makeSlot('23%'),
+                    ];
+                } else if (structure === 'flex-25-50-25') {
+                    childBlocks = [
+                        makeSlot('23%'),
+                        makeSlot('48%'),
+                        makeSlot('23%'),
+                    ];
+                } else if (structure === 'flex-2x2') {
+                    childBlocks = [
+                        makeSlot('48%'),
+                        makeSlot('48%'),
+                        makeSlot('48%'),
+                        makeSlot('48%'),
+                    ];
+                } else if (structure === 'flex-2-1') {
+                    childBlocks = [
+                        makeSlot('48%'),
+                        makeSlot('48%'),
+                        makeSlot('100%'),
+                    ];
+                } else if (structure === 'flex-1-2') {
+                    childBlocks = [
+                        makeSlot('48%'),
+                        {
+                            id: typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                                ? crypto.randomUUID()
+                                : 'blk-' + Math.random().toString(36).slice(2, 10),
+                            type: 'flexbox',
+                            data: {
+                                direction: 'column',
+                                wrap: 'nowrap',
+                                justify: 'flex-start',
+                                align: 'stretch',
+                                gap: '1rem',
+                                blocks: [makeSlot('100%'), makeSlot('100%')],
+                            },
+                            style: { base: { normal: { width: '48%' } } },
+                        },
+                    ];
+                } else if (structure === 'flex-3x2') {
+                    childBlocks = Array.from({ length: 6 }, () => makeSlot('31%'));
+                } else if (typeof msg.payload.slots === 'number' && msg.payload.slots > 0) {
+                    childBlocks = Array.from({ length: msg.payload.slots }, () => makeSlot());
+                }
+
+                if (childBlocks.length > 0) {
+                    store.updateField(added.id, 'blocks', childBlocks);
+                }
+            }
+            rightPaneMode.value = 'block';
+            state.inspectorOpen = true;
+        }
     } else if (msg.type === 'open-add') {
         if (msg.payload.tab === 'library') {
             libraryModalOpen.value = true;
@@ -619,16 +995,6 @@ function onMessage(event: MessageEvent): void {
     }
 }
 
-watch(canvasWrap, (el) => {
-    resizeObserver?.disconnect();
-    if (!el) return;
-    containerWidth.value = Math.max(280, el.clientWidth - 24);
-    resizeObserver = new ResizeObserver((entries) => {
-        if (entries[0]) containerWidth.value = Math.max(280, entries[0].contentRect.width - 24);
-    });
-    resizeObserver.observe(el);
-});
-
 watch(sidebarRef, (el) => {
     sidebarObserver?.disconnect();
     sidebarHeight.value = el ? el.offsetHeight : null;
@@ -639,17 +1005,105 @@ watch(sidebarRef, (el) => {
     sidebarObserver.observe(el);
 });
 
+function handleGlobalKeyDown(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    if (
+        target &&
+        (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+    ) {
+        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
+            event.preventDefault();
+            void saveDraft();
+        }
+        return;
+    }
+
+    const mod = event.metaKey || event.ctrlKey;
+    const key = event.key.toLowerCase();
+
+    if (mod && key === 's') {
+        event.preventDefault();
+        void saveDraft();
+    } else if (mod && key === 'z' && !event.shiftKey) {
+        event.preventDefault();
+        store.undo();
+    } else if ((mod && key === 'z' && event.shiftKey) || (mod && key === 'y')) {
+        event.preventDefault();
+        store.redo();
+    } else if (mod && key === 'c' && state.selectedId) {
+        event.preventDefault();
+        if (store.copyBlock(state.selectedId)) {
+            state.statusMessage = 'Block copied';
+        }
+    } else if (mod && key === 'v' && state.clipboardBlock) {
+        event.preventDefault();
+        if (store.pasteBlock(state.selectedId)) {
+            state.statusMessage = 'Block pasted';
+        }
+    } else if (mod && key === 'd' && state.selectedId) {
+        event.preventDefault();
+        store.duplicateBlock(state.selectedId);
+    } else if ((key === 'delete' || key === 'backspace') && state.selectedId && !state.readOnly) {
+        event.preventDefault();
+        store.deleteBlock(state.selectedId);
+    } else if (key === 'escape') {
+        confirmDialog.value = null;
+        libraryModalOpen.value = false;
+        saveMenuOpen.value = false;
+        state.healthDrawerOpen = false;
+    }
+}
+
+function releaseLockKeepalive(): void {
+    if (!state.lockToken || !state.bootstrap) return;
+    const token = state.lockToken;
+    state.lockToken = null;
+    void fetch(state.bootstrap.urls.lock_release, {
+        method: 'POST',
+        credentials: 'same-origin',
+        keepalive: true,
+        headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': props.csrfToken,
+            'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({ lock_token: token }),
+    });
+}
+
 onMounted(async () => {
     window.addEventListener('message', onMessage);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('pagehide', releaseLockKeepalive);
+    window.addEventListener('keydown', handleGlobalKeyDown);
     const data = props.initialBootstrap ?? (await apiJson<BuilderBootstrap>(props.bootstrapUrl));
     store.init(data);
+    checkLocalRecovery();
     if (data.lock?.ttl_seconds && data.urls?.lock_heartbeat) {
         lockTimer = window.setInterval(() => void heartbeatLock(), Math.max(30, data.lock.ttl_seconds / 3) * 1000);
+    }
+    if (data.urls?.draft) {
+        autosaveTimer = window.setInterval(() => {
+            if (state.dirty && !state.saving && !state.readOnly && !state.conflict) {
+                void saveDraft();
+            }
+        }, 30_000);
     }
 });
 
 onUnmounted(() => {
     window.removeEventListener('message', onMessage);
+    window.removeEventListener('beforeunload', handleBeforeUnload);
+    window.removeEventListener('pagehide', releaseLockKeepalive);
+    window.removeEventListener('keydown', handleGlobalKeyDown);
+    if (autosaveTimer !== null) {
+        window.clearInterval(autosaveTimer);
+        autosaveTimer = null;
+    }
     resizeObserver?.disconnect();
     sidebarObserver?.disconnect();
     if (lockTimer !== null) {
@@ -675,107 +1129,39 @@ onUnmounted(() => {
 
 <template>
     <div v-if="state.loaded && state.bootstrap" style="display: flex; flex-direction: column; gap: 1rem;">
-        <!-- Northstar-Style Clean Header -->
-        <div
-            class="border-b border-gray-200 dark:border-gray-700"
-            style="display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0.75rem; padding-bottom: 0.75rem; overflow-x: auto;"
-        >
-            <div style="display: flex; align-items: center; gap: 0.45rem; flex-shrink: 0; white-space: nowrap; justify-self: start;">
-                <a :href="state.bootstrap.urls.pages_index" class="text-xs font-semibold text-primary-600 hover:underline">&larr; Pages</a>
-                <span class="text-xs text-gray-400">/ visual builder</span>
-                <span class="text-gray-300">/</span>
-                <h2 class="text-base font-bold tracking-tight" style="margin: 0;">{{ state.bootstrap.page.title }}</h2>
-            </div>
+        <BuilderTopBar
+            :pages-index-url="state.bootstrap.urls.pages_index"
+            :page-title="state.bootstrap.page.title"
+            :viewport="state.viewport"
+            :dirty="state.dirty"
+            :status-message="state.statusMessage"
+            :can-undo="canUndo"
+            :can-redo="canRedo"
+            :has-selected-block="Boolean(selectedBlock)"
+            :read-only="state.readOnly"
+            :revisions-count="state.bootstrap.revisions.length"
+            :mode="state.mode"
+            :saving="state.saving"
+            :can-publish="state.bootstrap.permissions.canPublish"
+            :save-menu-open="saveMenuOpen"
+            :save-menu-pos="saveMenuPos"
+            @update:viewport="state.viewport = $event"
+            @undo="store.undo()"
+            @redo="store.redo()"
+            @save-template="saveSelectedAsTemplate()"
+            @open-history="openInspector('page')"
+            @toggle-mode="state.mode = state.mode === 'edit' ? 'preview' : 'edit'"
+            @toggle-save-menu="toggleSaveMenu($event)"
+            @close-save-menu="saveMenuOpen = false"
+            @save-draft="saveDraft()"
+            @open-publish="openPublishChecklist()"
+        />
 
-            <div style="display: flex; align-items: center; justify-content: center; flex-shrink: 0; justify-self: center;">
-                <div class="inline-flex items-center gap-0.5 rounded-md border border-gray-200 bg-white p-0.5 dark:border-gray-700 dark:bg-gray-900">
-                    <button
-                        type="button"
-                        @click="state.viewport = 'desktop'"
-                        title="Desktop (1440px)"
-                        aria-label="Desktop viewport"
-                        :style="state.viewport === 'desktop' ? 'background: #4f46e5; color: #fff;' : ''"
-                        class="inline-flex items-center justify-center rounded p-1.5"
-                    >
-                        <svg width="15" height="15" style="width: 15px; height: 15px; flex-shrink: 0;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-                    </button>
-                    <button
-                        type="button"
-                        @click="state.viewport = 'tablet'"
-                        title="Tablet (768px)"
-                        aria-label="Tablet viewport"
-                        :style="state.viewport === 'tablet' ? 'background: #4f46e5; color: #fff;' : ''"
-                        class="inline-flex items-center justify-center rounded p-1.5"
-                    >
-                        <svg width="15" height="15" style="width: 15px; height: 15px; flex-shrink: 0;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><line x1="18" y1="12" x2="18.01" y2="12"/></svg>
-                    </button>
-                    <button
-                        type="button"
-                        @click="state.viewport = 'mobile'"
-                        title="Mobile (390px)"
-                        aria-label="Mobile viewport"
-                        :style="state.viewport === 'mobile' ? 'background: #4f46e5; color: #fff;' : ''"
-                        class="inline-flex items-center justify-center rounded p-1.5"
-                    >
-                        <svg width="15" height="15" style="width: 15px; height: 15px; flex-shrink: 0;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><line x1="10" y1="18" x2="14" y2="18"/></svg>
-                    </button>
-                </div>
-            </div>
-
-            <div style="display: flex; flex-wrap: nowrap; align-items: center; gap: 0.35rem; flex-shrink: 0; justify-self: end;">
-                <span class="text-xs font-medium" style="white-space: nowrap;" :class="state.dirty ? 'text-amber-500' : 'text-gray-400'">
-                    {{ state.dirty ? 'Unsaved changes' : (state.statusMessage || 'All changes saved') }}
-                </span>
-
-                <button type="button" @click="store.undo()" :disabled="!canUndo" title="Undo" style="padding: 0.35rem 0.55rem;" class="rounded-lg border border-gray-200 bg-white text-xs font-semibold shadow-sm disabled:opacity-40 dark:border-gray-700 dark:bg-gray-900">Undo</button>
-                <button type="button" @click="store.redo()" :disabled="!canRedo" title="Redo" style="padding: 0.35rem 0.55rem;" class="rounded-lg border border-gray-200 bg-white text-xs font-semibold shadow-sm disabled:opacity-40 dark:border-gray-700 dark:bg-gray-900">Redo</button>
-                <button type="button" :disabled="!selectedBlock || state.readOnly" @click="saveSelectedAsTemplate()" style="padding: 0.35rem 0.6rem;" class="rounded-lg border border-gray-200 bg-white text-xs font-semibold shadow-sm disabled:opacity-40 dark:border-gray-700 dark:bg-gray-900">Save template</button>
-                <button type="button" @click="openInspector('page')" style="padding: 0.35rem 0.6rem;" class="rounded-lg border border-gray-200 bg-white text-xs font-semibold shadow-sm dark:border-gray-700 dark:bg-gray-900">History ({{ state.bootstrap.revisions.length }})</button>
-                <button type="button" @click="state.mode = state.mode === 'edit' ? 'preview' : 'edit'" style="padding: 0.35rem 0.6rem;" class="rounded-lg border border-gray-200 bg-white text-xs font-semibold shadow-sm dark:border-gray-700 dark:bg-gray-900">
-                    {{ state.mode === 'edit' ? 'Preview' : 'Back to Edit' }}
-                </button>
-                <div style="position: relative;">
-                    <button
-                        ref="saveMenuButton"
-                        type="button"
-                        @click="toggleSaveMenu()"
-                        :disabled="state.saving || state.readOnly"
-                        aria-haspopup="menu"
-                        :aria-expanded="saveMenuOpen"
-                        style="padding: 0.35rem 0.75rem; background: #4f46e5; color: #fff; display: inline-flex; align-items: center; gap: 0.3rem;"
-                        class="rounded-lg text-xs font-semibold shadow-sm disabled:opacity-40 hover:opacity-95"
-                    >
-                        {{ state.saving ? 'Saving...' : 'Save' }}
-                        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
-                    </button>
-                    <div v-if="saveMenuOpen" @click="saveMenuOpen = false" style="position: fixed; inset: 0; z-index: 40;"></div>
-                    <div
-                        v-if="saveMenuOpen"
-                        role="menu"
-                        :style="{ position: 'fixed', top: saveMenuPos.top + 'px', right: saveMenuPos.right + 'px', zIndex: 50, width: '12rem', overflow: 'hidden' }"
-                        class="rounded-xl border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-gray-900"
-                    >
-                        <button
-                            type="button"
-                            role="menuitem"
-                            @click="saveDraft(); saveMenuOpen = false"
-                            :disabled="state.saving || state.readOnly"
-                            class="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-gray-100 disabled:opacity-40 dark:hover:bg-gray-800"
-                        >
-                            Save draft
-                        </button>
-                        <button
-                            v-if="state.bootstrap.permissions.canPublish"
-                            type="button"
-                            role="menuitem"
-                            @click="openPublishChecklist(); saveMenuOpen = false"
-                            :disabled="state.saving || state.readOnly"
-                            class="w-full rounded-lg px-3 py-2 text-left text-xs font-semibold hover:bg-gray-100 disabled:opacity-40 dark:hover:bg-gray-800"
-                        >
-                            Save &amp; publish
-                        </button>
-                    </div>
-                </div>
+        <div v-if="recoverySnapshot" role="status" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-300 bg-indigo-50 px-4 py-2 text-xs text-indigo-900 dark:border-indigo-700 dark:bg-indigo-950 dark:text-indigo-200">
+            <span>An unsaved local draft from this browser is available.</span>
+            <div class="flex items-center gap-2">
+                <button type="button" @click="restoreLocalRecovery()" class="rounded-lg bg-indigo-600 px-3 py-1 font-semibold text-white hover:bg-indigo-500">Restore</button>
+                <button type="button" @click="clearLocalRecovery()" class="rounded-lg border border-indigo-300 px-3 py-1 font-semibold dark:border-indigo-700">Discard</button>
             </div>
         </div>
 
@@ -811,81 +1197,47 @@ onUnmounted(() => {
                     <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                         {{ state.leftTab === 'widgets' ? 'Widgets' : state.leftTab === 'outline' ? `Outline (${state.document.blocks.length})` : 'Inspector' }}
                     </span>
-                    <div style="display: flex; flex-wrap: wrap; gap: 0.25rem;">
-                        <button type="button" @click="state.leftTab = 'widgets'; state.inspectorOpen = false" :class="state.leftTab === 'widgets' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'" class="whitespace-nowrap rounded px-2 py-0.5 text-[10px] font-semibold">Widgets</button>
-                        <button type="button" @click="state.leftTab = 'outline'; state.inspectorOpen = false" :class="state.leftTab === 'outline' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'" class="whitespace-nowrap rounded px-2 py-0.5 text-[10px] font-semibold">Outline</button>
-                        <button type="button" @click="openInspector(rightPaneMode)" :class="state.leftTab === 'inspector' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'" class="whitespace-nowrap rounded px-2 py-0.5 text-[10px] font-semibold">Inspector</button>
+                    <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
+                        <button type="button" @click="state.leftTab = 'widgets'; state.inspectorOpen = false" :class="state.leftTab === 'widgets' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200'" class="min-h-[24px] whitespace-nowrap rounded px-2.5 py-1 text-[10px] font-semibold">Widgets</button>
+                        <button type="button" @click="state.leftTab = 'outline'; state.inspectorOpen = false" :class="state.leftTab === 'outline' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200'" class="min-h-[24px] whitespace-nowrap rounded px-2.5 py-1 text-[10px] font-semibold">Outline</button>
+                        <button type="button" @click="openInspector(rightPaneMode)" :class="state.leftTab === 'inspector' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200'" class="min-h-[24px] whitespace-nowrap rounded px-2.5 py-1 text-[10px] font-semibold">Inspector</button>
                     </div>
                 </div>
 
-                <div v-if="state.leftTab === 'widgets'" style="display: flex; flex-direction: column; gap: 0.65rem;">
-                    <input v-model="widgetSearch" type="search" placeholder="Search widgets..." style="padding: 0.35rem 0.55rem;" class="w-full rounded-lg border border-gray-200 text-xs dark:border-gray-700 dark:bg-gray-800" />
-                    <div style="display: flex; flex-wrap: wrap; gap: 0.3rem;">
-                        <button
-                            v-for="cat in categories"
-                            :key="cat"
-                            type="button"
-                            @click="selectedCategory = cat"
-                            :style="selectedCategory === cat ? 'background: #4f46e5; color: #fff;' : ''"
-                            :class="selectedCategory === cat ? '' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'"
-                            class="rounded-md px-2 py-1 text-[11px] font-semibold capitalize"
-                        >{{ cat }}</button>
-                    </div>
+                <WidgetLibrary
+                    v-if="state.leftTab === 'widgets'"
+                    :widgets="filteredWidgets"
+                    :categories="categories"
+                    :selected-category="selectedCategory"
+                    :search="widgetSearch"
+                    :read-only="state.readOnly"
+                    :has-locked-pro-widgets="hasLockedProWidgets"
+                    :license-notice="licenseNotice"
+                    :licenses-url="state.bootstrap.urls.licenses"
+                    :is-widget-locked="isWidgetLocked"
+                    @update:search="widgetSearch = $event"
+                    @update:selected-category="selectedCategory = $event"
+                    @add="addWidget"
+                    @drag-start="onWidgetDragStart"
+                    @drag-end="draggingType = null"
+                />
 
-                    <div v-if="hasLockedProWidgets" class="rounded-md border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] leading-4 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-                        Pro widgets are locked.
-                        <a v-if="state.bootstrap.urls.licenses" :href="state.bootstrap.urls.licenses" target="_blank" rel="noopener" class="font-semibold underline">Activate a license</a>
-                    </div>
-                    <div v-if="licenseNotice" class="rounded-md border border-indigo-200 bg-indigo-50 px-2.5 py-2 text-[11px] leading-4 text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950/40 dark:text-indigo-200">
-                        {{ licenseNotice }}
-                        <a v-if="state.bootstrap.urls.licenses" :href="state.bootstrap.urls.licenses" target="_blank" rel="noopener" class="font-semibold underline">Open Licenses</a>
-                    </div>
-
-                    <div style="display: flex; flex-direction: column; gap: 0.45rem; max-height: 58vh; overflow-y: scroll; padding-right: 0.25rem; scrollbar-width: thin;">
-                        <div
-                            v-for="w in filteredWidgets"
-                            :key="w.type"
-                            role="button"
-                            tabindex="0"
-                            :title="isWidgetLocked(w) ? `${w.label} â€” Pro license required` : w.label"
-                            :draggable="!state.readOnly && !isWidgetLocked(w)"
-                            @dragstart="onWidgetDragStart($event, w.type)"
-                            @dragend="draggingType = null"
-                            @click="addWidget(w)"
-                            style="display: flex; align-items: center; gap: 0.6rem; padding: 0.5rem 0.65rem; user-select: none;"
-                            :class="isWidgetLocked(w)
-                                ? 'w-full cursor-not-allowed rounded-lg border border-amber-200 bg-amber-50/60 text-left text-xs font-semibold opacity-80 dark:border-amber-900 dark:bg-amber-950/30'
-                                : 'w-full cursor-grab rounded-lg border border-gray-200 text-left text-xs font-semibold hover:border-indigo-400 dark:border-gray-700 dark:bg-gray-800'"
-                        >
-                            <span style="display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; font-size: 0.75rem; pointer-events: none;" class="bg-gray-100 text-gray-500 dark:bg-gray-700 dark:text-gray-300">{{ isWidgetLocked(w) ? 'Ã—' : '+' }}</span>
-                            <span class="flex-1 truncate" style="pointer-events: none;">{{ w.label }}</span>
-                            <span v-if="w.requires_product" class="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide" :class="isWidgetLocked(w) ? 'bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-100' : 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-200'">Pro</span>
-                        </div>
-                    </div>
-                </div>
-
-                <div v-else-if="state.leftTab === 'outline'" style="display: flex; flex-direction: column; gap: 0.35rem; max-height: 64vh; overflow-y: auto;">
-                    <div
-                        v-for="blk in state.document.blocks"
-                        :key="blk.id"
-                        :draggable="!state.readOnly"
-                        @dragstart="onOutlineDragStart($event, blk.id)"
-                        @dragover.prevent="onOutlineDragOver(blk.id)"
-                        @drop.prevent="onOutlineDrop(blk.id)"
-                        @dragend="onOutlineDragEnd()"
-                        @click="state.selectedId = blk.id; openInspector('block')"
-                        :style="state.selectedId === blk.id ? 'background: #4f46e5; color: #fff; border-color: #4f46e5;' : ''"
-                        :class="[
-                            'cursor-pointer rounded-lg border border-gray-200 text-xs font-medium dark:border-gray-700',
-                            outlineDragOverId === blk.id ? 'ring-2 ring-indigo-400' : '',
-                            outlineDragId === blk.id ? 'opacity-50' : '',
-                        ]"
-                        style="display: flex; align-items: center; gap: 0.45rem; padding: 0.45rem 0.65rem;"
-                    >
-                        <span style="cursor: grab; flex-shrink: 0; user-select: none;" title="Drag to reorder">&#8942;&#8942;</span>
-                        <span class="flex-1 truncate capitalize">{{ blk.type }}</span>
-                        <button type="button" draggable="false" :disabled="state.readOnly" @dragstart.stop.prevent @click.stop="store.deleteBlock(blk.id)" class="px-1 font-bold disabled:opacity-30">&times;</button>
-                    </div>
+                <div v-else-if="state.leftTab === 'outline'" style="max-height: 64vh; overflow-y: auto;">
+                    <OutlineTree
+                        :blocks="state.document.blocks"
+                        :selected-id="state.selectedId"
+                        :read-only="state.readOnly"
+                        :drag-id="outlineDragId"
+                        :drag-over-id="outlineDragOverId"
+                        :drag-over-mode="outlineDragOverMode"
+                        @select="(id) => { state.selectedId = id; openInspector('block'); }"
+                        @delete="(id) => store.deleteBlock(id)"
+                        @drag-start="onOutlineDragStart"
+                        @drag-over="onOutlineDragOver"
+                        @drop="onOutlineDrop"
+                        @drop-root="onOutlineDropRoot"
+                        @drag-end="onOutlineDragEnd"
+                    />
                 </div>
                 <div v-else-if="state.leftTab === 'inspector'">
                 <div style="display: flex; align-items: center; justify-content: flex-end; margin-bottom: 0.75rem; padding-bottom: 0.6rem;" class="border-b border-gray-200 dark:border-gray-700">
@@ -925,6 +1277,10 @@ onUnmounted(() => {
                     @attach-class="(slug) => { selectedBlock!.global_classes = Array.from(new Set([...(selectedBlock!.global_classes ?? []), slug])); store.pushHistory(); }"
                     @detach-class="(slug) => { selectedBlock!.global_classes = (selectedBlock!.global_classes ?? []).filter((s) => s !== slug); store.pushHistory(); }"
                     @apply-raw-json="(d) => { selectedBlock!.data = d; store.pushHistory(); }"
+                    @copy-block="store.copyBlock(selectedBlock.id) && (state.statusMessage = 'Block copied')"
+                    @paste-block="store.pasteBlock(selectedBlock.id) && (state.statusMessage = 'Block pasted')"
+                    @copy-style="store.copyStyle(selectedBlock.id) && (state.statusMessage = 'Style copied')"
+                    @paste-style="store.pasteStyle(selectedBlock.id) && (state.statusMessage = 'Style pasted')"
                     @duplicate="store.duplicateBlock(selectedBlock.id)"
                     @delete="store.deleteBlock(selectedBlock.id)"
                 />
@@ -935,63 +1291,71 @@ onUnmounted(() => {
                 </div>
             </aside>
 
-            <!-- Center Canvas Column -->
-            <section class="min-w-0" style="overflow: hidden;">
-                <div ref="canvasWrap" class="rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-900" :style="{ height: sidebarHeight ? sidebarHeight + 'px' : '76vh' }" style="padding: 0.65rem 0.5rem 0.5rem; display: flex; flex-direction: column; min-height: 76vh;">
-                    <div
-                        style="display: flex; align-items: center; justify-content: space-between; padding: 0 0.35rem 0.55rem; margin-bottom: 0.55rem; font-size: 0.75rem; flex-shrink: 0;"
-                        class="border-b border-gray-200 text-gray-400 dark:border-gray-700"
-                    >
-                        <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Canvas</span>
-                        <span>{{ state.bootstrap.page.slug }}</span>
-                    </div>
+            <CanvasViewport
+                ref="canvasViewportRef"
+                :canvas-url="state.bootstrap.urls.canvas"
+                :page-slug="state.bootstrap.page.slug"
+                :viewport="state.viewport"
+                :target-width="targetWidth"
+                :scale-factor="scaleFactor"
+                :sidebar-height="sidebarHeight"
+                :dragging-type="draggingType"
+                @iframe-load="syncCanvas(true)"
+                @canvas-drop="handleCanvasDrop"
+                @container-resize="containerWidth = $event"
+            />
 
-                    <div
-                        class="mx-auto overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700"
-                        :style="{
-                            position: 'relative',
-                            width: state.viewport === 'desktop' ? '100%' : Math.round(targetWidth * scaleFactor) + 'px',
-                            height: 'auto',
-                            flex: '1 1 auto',
-                            minHeight: 0,
-                        }"
+
+        </div>
+
+        <!-- Accessible Confirmation Modal -->
+        <div
+            v-if="confirmDialog"
+            ref="confirmDialogRef"
+            role="dialog"
+            aria-modal="true"
+            :aria-label="confirmDialog.title"
+            tabindex="-1"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            @click.self="confirmDialog = null"
+            @keydown="trapFocusKeydown($event, confirmDialogRef)"
+        >
+            <div class="w-full max-w-md space-y-3 rounded-2xl border border-gray-200 bg-white p-5 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+                <h3 class="text-sm font-bold text-gray-900 dark:text-white">{{ confirmDialog.title }}</h3>
+                <p class="text-xs text-gray-600 dark:text-gray-300">{{ confirmDialog.message }}</p>
+                <input
+                    v-if="typeof confirmDialog.inputValue === 'string'"
+                    v-model="confirmDialog.inputValue"
+                    :placeholder="confirmDialog.inputPlaceholder ?? ''"
+                    @keydown.enter.prevent="runConfirmedAction()"
+                    @keydown.escape.prevent="confirmDialog = null"
+                    type="text"
+                    class="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-xs dark:border-gray-700 dark:bg-gray-800"
+                />
+                <div class="flex justify-end gap-2 pt-2">
+                    <button
+                        type="button"
+                        @click="confirmDialog = null"
+                        class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-800"
                     >
-                        <iframe
-                            ref="canvasFrame"
-                            :src="state.bootstrap.urls.canvas"
-                            @load="syncCanvas()"
-                            title="Vue Visual Page Builder Canvas"
-                            class="border-0 bg-white"
-                            :style="state.viewport === 'desktop'
-                                ? { width: '100%', height: '100%' }
-                                : {
-                                    width: targetWidth + 'px',
-                                    height: `calc(100% / ${scaleFactor})`,
-                                    transform: `scale(${scaleFactor})`,
-                                    transformOrigin: 'top left',
-                                }"
-                        ></iframe>
-                        <div
-                            v-show="draggingType !== null"
-                            @dragover.prevent
-                            @drop.prevent="handleCanvasDrop($event)"
-                            style="position: absolute; inset: 0; z-index: 50; border: 3px dashed #4f46e5; background: rgba(79,70,229,0.12); display: flex; align-items: center; justify-content: center;"
-                        >
-                            <span style="background: #4f46e5; color: #fff; padding: 0.5rem 1rem; border-radius: 9999px; font-size: 0.8125rem; font-weight: 700; box-shadow: 0 4px 12px rgba(79,70,229,0.35); pointer-events: none;">
-                                Drop {{ draggingType }} widget here
-                            </span>
-                        </div>
-                    </div>
+                        Cancel
+                    </button>
+                    <button
+                        type="button"
+                        @click="runConfirmedAction()"
+                        class="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
+                    >
+                        {{ confirmDialog.confirmLabel }}
+                    </button>
                 </div>
-            </section>
-
-
+            </div>
         </div>
 
         <TemplateLibraryModal
             :open="libraryModalOpen"
             :templates="state.bootstrap?.templates ?? []"
             :marketplace-url="state.bootstrap?.urls.marketplace ?? ''"
+            :marketplace-browser-url="state.bootstrap?.urls.marketplace_browser ?? ''"
             @close="libraryModalOpen = false"
             @insert="insertProTemplate"
         />

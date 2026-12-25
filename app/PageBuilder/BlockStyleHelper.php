@@ -272,36 +272,47 @@ class BlockStyleHelper
         }
 
         $blockRules = [];
-        foreach ($blocks as $index => $block) {
-            $blockId = is_string($block['id'] ?? null) && $block['id'] !== '' ? $block['id'] : 'block-'.$index;
-            $safeId = preg_replace('/[^a-z0-9_-]/i', '', $blockId) ?: 'block-'.$index;
-            $data = is_array($block['data'] ?? null) ? $block['data'] : [];
-            $style = is_array($data['style'] ?? ($block['style'] ?? null)) ? ($data['style'] ?? $block['style']) : [];
-            $css = self::compileSelectorCss('.cms-blk-'.$safeId, $style);
-            if ($css !== '') {
-                $blockRules[] = $css;
-            }
+        $collectBlockRules = function (array $items) use (&$collectBlockRules, &$blockRules): void {
+            foreach ($items as $index => $block) {
+                if (! is_array($block)) {
+                    continue;
+                }
+                $blockId = is_string($block['id'] ?? null) && $block['id'] !== '' ? $block['id'] : 'block-'.$index;
+                $safeId = preg_replace('/[^a-z0-9_-]/i', '', $blockId) ?: 'block-'.$index;
+                $data = is_array($block['data'] ?? null) ? $block['data'] : [];
+                $style = is_array($data['style'] ?? ($block['style'] ?? null)) ? ($data['style'] ?? $block['style']) : [];
+                $css = self::compileSelectorCss('.cms-blk-'.$safeId, $style);
+                if ($css !== '') {
+                    $blockRules[] = $css;
+                }
 
-            // Scoped Custom CSS (sanitized)
-            $customCss = is_string($data['custom_css'] ?? ($block['custom_css'] ?? null))
-                ? (string) ($data['custom_css'] ?? $block['custom_css'])
-                : '';
-            if (trim($customCss) !== '') {
-                $scoped = self::sanitizeScopedCustomCss($customCss, $safeId);
-                if ($scoped !== '') {
-                    $blockRules[] = $scoped;
+                // Scoped Custom CSS (sanitized)
+                $customCss = is_string($data['custom_css'] ?? ($block['custom_css'] ?? null))
+                    ? (string) ($data['custom_css'] ?? $block['custom_css'])
+                    : '';
+                if (trim($customCss) !== '') {
+                    $scoped = self::sanitizeScopedCustomCss($customCss, $safeId);
+                    if ($scoped !== '') {
+                        $blockRules[] = $scoped;
+                    }
+                }
+
+                // Interactions (reduced-motion safe)
+                $interactions = is_array($data['interactions'] ?? ($block['interactions'] ?? null))
+                    ? ($data['interactions'] ?? $block['interactions'])
+                    : [];
+                $interactionCss = self::compileInteractionCss('.cms-blk-'.$safeId, $interactions);
+                if ($interactionCss !== '') {
+                    $blockRules[] = $interactionCss;
+                }
+
+                if (is_array($data['blocks'] ?? null) && $data['blocks'] !== []) {
+                    $collectBlockRules($data['blocks']);
                 }
             }
+        };
 
-            // Interactions (reduced-motion safe)
-            $interactions = is_array($data['interactions'] ?? ($block['interactions'] ?? null))
-                ? ($data['interactions'] ?? $block['interactions'])
-                : [];
-            $interactionCss = self::compileInteractionCss('.cms-blk-'.$safeId, $interactions);
-            if ($interactionCss !== '') {
-                $blockRules[] = $interactionCss;
-            }
-        }
+        $collectBlockRules($blocks);
 
         if ($globalRules === [] && $blockRules === []) {
             return '';

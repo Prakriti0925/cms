@@ -40,6 +40,11 @@ class TableBlock extends BlockDefinition
     {
         return [
             ['name' => 'headers', 'label' => 'Column Headers', 'type' => 'repeater', 'schema' => [['name' => 'value', 'label' => 'Header', 'type' => 'text']]],
+            ['name' => 'rows', 'label' => 'Table Rows', 'type' => 'repeater', 'schema' => [
+                ['name' => '0', 'label' => 'Column 1', 'type' => 'text'],
+                ['name' => '1', 'label' => 'Column 2', 'type' => 'text'],
+                ['name' => '2', 'label' => 'Column 3', 'type' => 'text'],
+            ]],
         ];
     }
 

@@ -1462,7 +1462,6 @@
         
     </div>
 
-    @php($marketplaceBaseUrl = rtrim(app(\App\Licensing\LicenseManager::class)->baseUrl(), '/'))
     {{-- Pro Template Library Modal (Blocks | Pages | Templates) --}}
     <div
         x-show="libraryModalOpen"
@@ -1530,7 +1529,7 @@
                                                 </button>
                                             @else
                                                 <a
-                                                    href="{{ $marketplaceBaseUrl }}/products/{{ $template['product_slug'] }}"
+                                                    href="{{ \App\Filament\Pages\MarketplaceBrowser::getUrl() }}?product={{ urlencode($template['product_slug']) }}"
                                                     target="_blank"
                                                     rel="noopener"
                                                     class="rounded border border-amber-500 text-[11px] font-semibold text-amber-600"

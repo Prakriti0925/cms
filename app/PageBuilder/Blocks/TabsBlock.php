@@ -48,6 +48,16 @@ class TabsBlock extends BlockDefinition
 
     public function inspectorFields(): array
     {
-        return [];
+        return [
+            [
+                'name' => 'tabs',
+                'label' => 'Tabs',
+                'type' => 'repeater',
+                'schema' => [
+                    ['name' => 'title', 'label' => 'Tab Label', 'type' => 'text', 'placeholder' => 'Tab title'],
+                    ['name' => 'content', 'label' => 'Content', 'type' => 'richtext', 'placeholder' => 'Tab content...'],
+                ],
+            ],
+        ];
     }
 }

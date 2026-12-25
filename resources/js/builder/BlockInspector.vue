@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import InspectorFieldRenderer from './InspectorFieldRenderer.vue';
 import InspectorStylePanel from './InspectorStylePanel.vue';
 import type { BlockNode, Breakpoint, StyleState, WidgetDefinition } from './types';
@@ -28,6 +28,10 @@ const emit = defineEmits<{
     (e: 'attachClass', slug: string): void;
     (e: 'detachClass', slug: string): void;
     (e: 'applyRawJson', data: Record<string, unknown>): void;
+    (e: 'copyBlock'): void;
+    (e: 'pasteBlock'): void;
+    (e: 'copyStyle'): void;
+    (e: 'pasteStyle'): void;
     (e: 'duplicate'): void;
     (e: 'delete'): void;
 }>();
@@ -35,14 +39,19 @@ const emit = defineEmits<{
 const isLinkedPreset = computed(() => Boolean(props.block.preset_id && props.block.sync_mode === 'linked'));
 const interactions = computed<Record<string, any>>(() => (props.block.data?.interactions as Record<string, any>) ?? {});
 
+const jsonError = ref('');
+
 function onRawJsonChange(event: Event): void {
     try {
         const parsed = JSON.parse((event.target as HTMLTextAreaElement).value);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            jsonError.value = '';
             emit('applyRawJson', parsed);
+        } else {
+            jsonError.value = 'Block data must be a JSON object.';
         }
     } catch {
-        window.alert('Block data must be valid JSON.');
+        jsonError.value = 'Block data must be valid JSON.';
     }
 }
 </script>
@@ -100,6 +109,7 @@ function onRawJsonChange(event: Event): void {
                         style="padding: 0.5rem; margin-top: 0.5rem;"
                         class="w-full rounded-lg border border-gray-300 font-mono text-[10px] dark:border-gray-700 dark:bg-gray-800"
                     ></textarea>
+                    <p v-if="jsonError" role="alert" class="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">{{ jsonError }}</p>
                 </details>
             </template>
 
@@ -207,24 +217,32 @@ function onRawJsonChange(event: Event): void {
             </template>
         </div>
 
-        <!-- Sticky Bottom Duplicate | Delete Bar -->
-        <div class="flex items-center border-t border-gray-200 pt-3 dark:border-gray-700" style="gap: 0.5rem;">
-            <button
-                type="button"
-                @click="emit('duplicate')"
-                style="flex: 1; padding: 0.55rem 0.75rem;"
-                class="rounded-lg border border-gray-300 text-xs font-semibold hover:bg-gray-100 dark:border-gray-600 dark:hover:bg-gray-800"
-            >
-                Duplicate
-            </button>
-            <button
-                type="button"
-                @click="emit('delete')"
-                style="padding: 0.55rem 0.9rem; border: 1px solid #fca5a5; color: #ef4444;"
-                class="rounded-lg text-xs font-semibold hover:bg-red-500/10"
-            >
-                Delete
-            </button>
+        <!-- Sticky Bottom Copy/Paste & Duplicate | Delete Bar -->
+        <div class="space-y-2 border-t border-gray-200 pt-3 dark:border-gray-700">
+            <div class="grid grid-cols-2 gap-1.5">
+                <button type="button" @click="emit('copyBlock')" class="rounded-lg border border-gray-200 py-1 text-[11px] font-semibold hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800">Copy Block</button>
+                <button type="button" @click="emit('pasteBlock')" class="rounded-lg border border-gray-200 py-1 text-[11px] font-semibold hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800">Paste Block</button>
+                <button type="button" @click="emit('copyStyle')" class="rounded-lg border border-gray-200 py-1 text-[11px] font-semibold hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800">Copy Style</button>
+                <button type="button" @click="emit('pasteStyle')" class="rounded-lg border border-gray-200 py-1 text-[11px] font-semibold hover:bg-gray-100 dark:border-gray-700 dark:hover:bg-gray-800">Paste Style</button>
+            </div>
+            <div class="flex items-center" style="gap: 0.5rem;">
+                <button
+                    type="button"
+                    @click="emit('duplicate')"
+                    style="flex: 1; padding: 0.55rem 0.75rem;"
+                    class="rounded-lg border border-gray-300 text-xs font-semibold hover:bg-gray-100 dark:border-gray-600 dark:hover:bg-gray-800"
+                >
+                    Duplicate
+                </button>
+                <button
+                    type="button"
+                    @click="emit('delete')"
+                    style="padding: 0.55rem 0.9rem; border: 1px solid #fca5a5;"
+                    class="rounded-lg text-xs font-semibold text-red-700 hover:bg-red-500/10 dark:text-red-400"
+                >
+                    Delete
+                </button>
+            </div>
         </div>
     </div>
 </template>

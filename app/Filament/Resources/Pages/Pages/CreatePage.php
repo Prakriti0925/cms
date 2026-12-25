@@ -58,4 +58,9 @@ class CreatePage extends CreateRecord
             'slug' => $this->record->slug,
         ]);
     }
+
+    protected function getRedirectUrl(): string
+    {
+        return route('builder.studio', ['page' => $this->record->getKey()]);
+    }
 }
