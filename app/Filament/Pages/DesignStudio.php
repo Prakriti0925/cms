@@ -5,7 +5,7 @@ namespace App\Filament\Pages;
 use App\Content\Models\Page as CmsPage;
 use App\Core\Audit\AuditLogger;
 use App\Core\Enums\Role;
-use App\PageBuilder\DocumentSchema;
+use App\PageBuilder\PageDraftService;
 use App\Preview\PreviewTokenService;
 use BackedEnum;
 use Filament\Notifications\Notification;
@@ -88,8 +88,7 @@ class DesignStudio extends Page
         }
 
         $page = CmsPage::query()->find($this->selectedPageId);
-        $blocks = is_array($page?->document['blocks'] ?? null) ? $page->document['blocks'] : [];
-        $this->draftBlocks = $blocks;
+        $this->draftBlocks = $page?->draftDocument()['blocks'] ?? [];
         $this->selectedBlockIndex = 0;
         $this->refreshPreview();
     }
@@ -127,26 +126,42 @@ class DesignStudio extends Page
         }
 
         $page = CmsPage::query()->findOrFail($this->selectedPageId);
-        $originalDocument = $page->document;
-
-        // Save an autosave revision without mutating the live published page's document.
-        $page->setAttribute('document', [
-            'schema_version' => $page->schema_version ?? DocumentSchema::CURRENT_VERSION,
+        $payload = $page->draftPayload();
+        $payload['document'] = [
+            'schema_version' => $payload['document']['schema_version'] ?? 1,
             'blocks' => $this->draftBlocks,
-        ]);
+        ];
 
-        $revision = $page->createRevision(Auth::user(), 'Saved from Visual Design Studio', true);
+        $result = app(PageDraftService::class)->save(
+            $page,
+            $payload,
+            Auth::user(),
+            (int) $page->draft_version,
+            null,
+            true,
+            'Saved from Visual Design Studio',
+            $page->status,
+        );
 
-        // Restore live page document so published page is never silently mutated.
-        $page->forceFill(['document' => $originalDocument])->saveQuietly();
+        if (! $result['ok']) {
+            Notification::make()
+                ->title('Could not save the Design Studio draft')
+                ->body($result['message'])
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        $revision = $result['revision'];
 
         app(AuditLogger::class)->record('design_studio.draft_saved', $page, [
-            'revision_id' => $revision->id,
-            'version' => $revision->version,
+            'revision_id' => $revision?->id,
+            'version' => $revision?->version,
         ]);
 
         Notification::make()
-            ->title("Draft revision v{$revision->version} saved (live page unchanged)")
+            ->title("Draft revision v{$revision?->version} saved (live page unchanged)")
             ->success()
             ->send();
     }

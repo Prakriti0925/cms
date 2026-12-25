@@ -17,6 +17,22 @@
 
     <style>
         /* Scoped strictly to the authenticated Visual Builder canvas iframe */
+        html,
+        body[data-cms-builder-canvas="true"] {
+            max-width: 100%;
+            overflow-x: hidden;
+        }
+
+        body[data-cms-builder-canvas="true"] .cms-container {
+            max-width: 100%;
+            padding-inline: 1rem;
+        }
+
+        body[data-cms-builder-canvas="true"] .cms-header-inner,
+        body[data-cms-builder-canvas="true"] .cms-nav {
+            flex-wrap: wrap;
+        }
+
         body[data-cms-builder-canvas="true"][data-cms-builder-mode="edit"] .cms-motion--fade_up,
         body[data-cms-builder-canvas="true"][data-cms-builder-mode="edit"] .cms-motion--fade_in {
             animation: none !important;
@@ -157,16 +173,28 @@
     <script>
         (function () {
             const CHANNEL = 'cms-builder';
+            const PROTOCOL_VERSION = 1;
             const ORIGIN = window.location.origin;
             document.body.dataset.cmsBuilderCanvas = 'true';
             document.body.dataset.cmsBuilderMode = 'edit';
 
             let currentMode = 'edit';
             let selectedBlockId = null;
+            let currentDocumentRevision = 0;
+            let outboundSequence = 0;
+            let lastSyncSequence = -1;
 
-            function postToParent(type, payload) {
+            function postToParent(type, payload, error) {
                 if (window.parent && window.parent !== window) {
-                    window.parent.postMessage({ channel: CHANNEL, type, payload: payload || {} }, ORIGIN);
+                    window.parent.postMessage({
+                        channel: CHANNEL,
+                        protocolVersion: PROTOCOL_VERSION,
+                        type,
+                        requestId: 'canvas-' + (++outboundSequence),
+                        documentRevision: currentDocumentRevision,
+                        payload: payload || {},
+                        error: error || null,
+                    }, ORIGIN);
                 }
             }
 
@@ -264,6 +292,67 @@
                     const isEditable = currentMode === 'edit' && !isLinked;
                     el.setAttribute('contenteditable', isEditable ? 'true' : 'false');
                 });
+            }
+
+            /**
+             * Apply a targeted block patch without replacing the whole canvas.
+             * Unchanged blocks keep their DOM nodes, so video, carousel, focus
+             * and scroll state survive an edit.
+             */
+            function patchCanvasBlocks(payload) {
+                const root = document.querySelector('[data-cms-canvas-root="true"]');
+                if (!root) return;
+
+                const blocks = payload.blocks && typeof payload.blocks === 'object' ? payload.blocks : {};
+                const order = Array.isArray(payload.order) ? payload.order : null;
+                if (!order) return;
+
+                const existing = new Map();
+                Array.from(root.children).forEach((el) => {
+                    const id = el.getAttribute('data-cms-block-id');
+                    if (id) existing.set(id, el);
+                });
+
+                const desired = [];
+                for (const id of order) {
+                    let el = existing.get(id) || null;
+
+                    if (Object.prototype.hasOwnProperty.call(blocks, id) && typeof blocks[id] === 'string') {
+                        const template = document.createElement('template');
+                        template.innerHTML = blocks[id].trim();
+                        const fresh = template.content.firstElementChild;
+
+                        if (fresh) {
+                            if (el && el.getAttribute('data-cms-selected') === 'true') {
+                                fresh.setAttribute('data-cms-selected', 'true');
+                            }
+                            el = fresh;
+                        }
+                    }
+
+                    if (!el) {
+                        // The canvas is out of sync with the editor (for example a
+                        // block added before the iframe finished loading). Ask the
+                        // parent for a full snapshot instead of dropping content.
+                        postToParent('force-sync', {});
+                        return;
+                    }
+
+                    desired.push(el);
+                }
+
+                Array.from(root.children).forEach((el) => {
+                    if (!desired.includes(el)) el.remove();
+                });
+
+                desired.forEach((el, index) => {
+                    const current = root.children[index] || null;
+                    if (current !== el) root.insertBefore(el, current);
+                });
+
+                while (root.children.length > desired.length) {
+                    root.lastElementChild.remove();
+                }
             }
 
             // Click handling inside canvas
@@ -400,11 +489,34 @@
                 const data = event.data;
                 if (!data || data.channel !== CHANNEL) return;
 
+                if (data.protocolVersion !== PROTOCOL_VERSION || typeof data.requestId !== 'string' || data.requestId === '') {
+                    postToParent('protocol-error', { message: 'Unsupported canvas protocol version.' });
+                    return;
+                }
+
+                if (data.type === 'error') {
+                    const message = data.error && typeof data.error.message === 'string'
+                        ? data.error.message
+                        : 'Render failed';
+                    showPreviewToast(message);
+                    return;
+                }
+
                 if (data.type === 'sync') {
+                    const sequence = Number(data.requestId);
+                    if (Number.isFinite(sequence) && sequence < lastSyncSequence) return;
+                    if (Number.isFinite(sequence)) {
+                        lastSyncSequence = sequence;
+                    }
+
+                    if (Number.isInteger(data.documentRevision) && data.documentRevision >= 0) {
+                        currentDocumentRevision = data.documentRevision;
+                    }
+
                     const payload = data.payload || {};
                     const root = document.querySelector('[data-cms-canvas-root="true"]');
                     const activeEl = document.activeElement;
-                    const isTyping = !!(activeEl && activeEl.isContentEditable);
+                    const isTyping = !!(document.hasFocus() && activeEl && activeEl.isContentEditable);
 
                     if (typeof payload.mode === 'string') {
                         currentMode = payload.mode === 'preview' ? 'preview' : 'edit';
@@ -415,10 +527,14 @@
                         selectedBlockId = payload.selectedBlockId;
                     }
 
-                    if (root && typeof payload.html === 'string' && !isTyping) {
-                        const scrollY = window.scrollY;
-                        root.innerHTML = payload.html;
-                        window.scrollTo(0, scrollY);
+                    if (root && !isTyping) {
+                        if (payload.full === true && typeof payload.html === 'string') {
+                            const scrollY = window.scrollY;
+                            root.innerHTML = payload.html;
+                            window.scrollTo(0, scrollY);
+                        } else {
+                            patchCanvasBlocks(payload);
+                        }
                     }
 
                     if (payload.themeTokens && typeof payload.themeTokens === 'object') {
@@ -439,16 +555,7 @@
                         styleTag.textContent = payload.css;
                     }
 
-                    const addZone = document.getElementById('cms-builder-add-zone');
-            if (addZone) {
-                addZone.addEventListener('click', (e) => {
-                    e.stopPropagation();
-                    const btn = e.target.closest('button[data-open-add]');
-                    postToParent('open-add', { tab: btn ? btn.getAttribute('data-open-add') : 'blocks' });
-                });
-            }
-
-            bindEditableNodes();
+                    bindEditableNodes();
                     applySelectionHighlight();
                 }
             });

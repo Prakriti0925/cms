@@ -5,20 +5,30 @@ namespace App\Filament\Pages;
 use App\Content\Models\Media;
 use App\Content\Models\Page as CmsPage;
 use App\Core\Audit\AuditLogger;
+use App\Licensing\LicenseManager;
 use App\PageBuilder\BlockActionRegistry;
 use App\PageBuilder\BlockRegistry;
 use App\PageBuilder\BrandKit;
+use App\PageBuilder\BuilderPortabilityService;
 use App\PageBuilder\DocumentSchema;
+use App\PageBuilder\Exceptions\InvalidDocumentSchemaException;
 use App\PageBuilder\HtmlSanitizer;
 use App\PageBuilder\Models\BlockPreset;
 use App\PageBuilder\Models\GlobalClass;
+use App\PageBuilder\Models\PageTemplate;
 use App\PageBuilder\PageAssetCollector;
+use App\PageBuilder\PageDraftService;
+use App\PageBuilder\PageEditLockService;
 use App\PageBuilder\PageHealthChecker;
 use App\PageBuilder\PageRenderer;
 use App\PageBuilder\PatternRegistry;
+use App\PageBuilder\ProTemplateLibrary;
 use App\PageBuilder\PresetSnapshotter;
+use App\PageBuilder\RevisionDiff;
+use Carbon\Carbon;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Support\Enums\Width;
 use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
@@ -35,6 +45,8 @@ class VisualPageBuilder extends Page
     protected static ?string $slug = 'pages/{record}/builder';
 
     protected string $view = 'filament.pages.visual-page-builder';
+
+    protected Width|string|null $maxContentWidth = Width::Full;
 
     public ?CmsPage $record = null;
 
@@ -60,6 +72,18 @@ class VisualPageBuilder extends Page
     public string $newClassName = '';
 
     public string $widgetSearch = '';
+
+    public string $templateName = '';
+
+    public string $templateDescription = '';
+
+    public string $templateCategory = PageTemplate::CATEGORY_SECTION;
+
+    public string $templateImportJson = '';
+
+    public string $templateStatus = '';
+
+    public mixed $templateUpload = null;
 
     public string $pageTitle = '';
 
@@ -109,11 +133,63 @@ class VisualPageBuilder extends Page
     public int $selectedIndex = 0;
 
     /**
+     * Undo history is persisted in the Laravel session by the hydrate/dehydrate
+     * hooks below. Keeping these properties protected ensures the snapshots are
+     * never shipped inside the Livewire payload or exposed to the client.
+     *
      * @var array<int, array<int, array<string, mixed>>>
      */
-    public array $history = [];
+    protected array $history = [];
 
-    public int $historyIndex = -1;
+    protected int $historyIndex = -1;
+
+    /**
+     * Hashes of the top-level blocks last sent to the canvas iframe, used to
+     * send only the blocks that changed on each edit.
+     *
+     * @var array<string, string>
+     */
+    #[Locked]
+    public array $renderedBlockHashes = [];
+
+    public bool $isSavedPage = false;
+
+    /**
+     * Optimistic concurrency token for the persisted working draft.
+     */
+    #[Locked]
+    public int $draftVersion = 0;
+
+    #[Locked]
+    public bool $hasDraft = false;
+
+    /**
+     * Edit lease. Only the Livewire component may write these values, and the
+     * server still verifies the token against the database before every save.
+     */
+    #[Locked]
+    public string $editLockToken = '';
+
+    #[Locked]
+    public bool $readOnly = false;
+
+    #[Locked]
+    public string $lockOwnerName = '';
+
+    #[Locked]
+    public bool $saveConflict = false;
+
+    #[Locked]
+    public ?int $compareRevisionId = null;
+
+    #[Locked]
+    public ?int $compareRevisionVersion = null;
+
+    /**
+     * @var array<string, mixed>
+     */
+    #[Locked]
+    public array $revisionDiff = [];
 
     /**
      * @param  array<int, array<string, mixed>>|null  $blocks
@@ -125,21 +201,30 @@ class VisualPageBuilder extends Page
         if ($record !== null && $record->exists) {
             Gate::authorize('update', $record);
             $this->record = $record;
-            $this->pageTitle = (string) $record->title;
-            $this->pageSlug = (string) $record->slug;
+            $this->draftVersion = (int) $record->draft_version;
+            $this->hasDraft = $record->hasDraft();
+
+            $metadata = $embedded ? $record->liveMetadata() : $record->draftMetadata();
+            $this->pageTitle = $embedded ? (string) $record->title : $record->draftTitle();
+            $this->pageSlug = (string) ($metadata['slug'] ?? $record->slug);
             $this->pageStatus = (string) ($record->status ?? CmsPage::STATUS_DRAFT);
-            $this->pagePublishedAt = $record->published_at?->format('Y-m-d\TH:i');
-            $this->metaTitle = (string) ($record->meta_title ?? '');
-            $this->metaDescription = (string) ($record->meta_description ?? '');
-            $this->hideHeader = (bool) ($record->hide_header ?? false);
-            $this->hideFooter = (bool) ($record->hide_footer ?? false);
-            $this->hideAnnouncementBar = (bool) ($record->hide_announcement_bar ?? false);
-            $document = is_array($record->document) ? $record->document : [];
+            $this->pagePublishedAt = $this->formatPublishedAt($metadata['published_at'] ?? $record->published_at?->toIso8601String());
+            $this->metaTitle = (string) ($metadata['meta_title'] ?? '');
+            $this->metaDescription = (string) ($metadata['meta_description'] ?? '');
+            $this->hideHeader = (bool) ($metadata['hide_header'] ?? false);
+            $this->hideFooter = (bool) ($metadata['hide_footer'] ?? false);
+            $this->hideAnnouncementBar = (bool) ($metadata['hide_announcement_bar'] ?? false);
+
+            $document = $embedded ? $record->liveDocument() : $record->draftDocument();
             $this->schemaVersion = $schemaVersion
                 ?? (isset($document['schema_version']) && is_int($document['schema_version'])
                     ? $document['schema_version']
                     : ($record->schema_version ?? DocumentSchema::CURRENT_VERSION));
             $this->blocks = $this->normalizeBlocks($blocks ?? (is_array($document['blocks'] ?? null) ? $document['blocks'] : []));
+
+            if (! $embedded) {
+                $this->acquireEditLock();
+            }
         } else {
             $this->record = new CmsPage(['title' => 'Untitled Page', 'status' => CmsPage::STATUS_DRAFT]);
             $this->pageTitle = 'Untitled Page';
@@ -151,6 +236,74 @@ class VisualPageBuilder extends Page
 
         $this->clampSelection();
         $this->pushHistory(dispatch: false);
+        $this->isSavedPage = $record !== null && $record->exists;
+    }
+
+    private function acquireEditLock(): void
+    {
+        if ($this->record === null || ! $this->record->exists) {
+            return;
+        }
+
+        $result = app(PageEditLockService::class)->acquire($this->record, Auth::user());
+
+        if ($result['acquired'] && $result['lock'] !== null) {
+            $this->editLockToken = $result['lock']->token;
+            $this->readOnly = false;
+            $this->lockOwnerName = '';
+
+            return;
+        }
+
+        $this->editLockToken = '';
+        $this->readOnly = true;
+        $this->lockOwnerName = $result['lock']?->user?->name ?? 'another editor';
+    }
+
+    private function formatPublishedAt(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+
+        try {
+            return Carbon::parse((string) $value)->format('Y-m-d\TH:i');
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    public function hydrate(): void
+    {
+        $state = session($this->historySessionKey());
+
+        if (is_array($state) && is_array($state['history'] ?? null)) {
+            $this->history = $state['history'];
+            $this->historyIndex = (int) ($state['index'] ?? (count($this->history) - 1));
+        }
+    }
+
+    public function dehydrate(): void
+    {
+        session([$this->historySessionKey() => [
+            'history' => $this->history,
+            'index' => $this->historyIndex,
+        ]]);
+    }
+
+    protected function historySessionKey(): string
+    {
+        return 'visual-builder.history.'.$this->getId();
+    }
+
+    public function canUndo(): bool
+    {
+        return $this->historyIndex > 0;
+    }
+
+    public function canRedo(): bool
+    {
+        return $this->historyIndex < count($this->history) - 1;
     }
 
     public function getTitle(): string
@@ -251,15 +404,44 @@ class VisualPageBuilder extends Page
         $this->dispatchCanvasSync();
     }
 
-    public function dispatchCanvasSync(): void
+    public function dispatchCanvasSync(bool $force = false): void
     {
         $collector = app(PageAssetCollector::class);
         $collector->reset();
-        $html = $this->renderEditorCanvasHtml();
+
+        $rendered = app(PageRenderer::class)->renderBlockHtml($this->sanitizedDocument(), [
+            'page' => $this->record,
+            'editor_mode' => true,
+        ]);
+
+        $order = [];
+        $hashes = [];
+        $changedBlocks = [];
+
+        foreach ($rendered as $index => $html) {
+            $blockId = $this->blocks[$index]['id'] ?? ('block-'.$index);
+
+            if (! is_string($blockId) || $blockId === '') {
+                $blockId = 'block-'.$index;
+            }
+
+            $hash = md5($html);
+            $order[] = $blockId;
+            $hashes[$blockId] = $hash;
+
+            if ($force || ($this->renderedBlockHashes[$blockId] ?? null) !== $hash) {
+                $changedBlocks[$blockId] = $html;
+            }
+        }
+
+        $this->renderedBlockHashes = $hashes;
 
         $this->dispatch(
             'builder-canvas-sync',
-            html: $html,
+            blocks: $changedBlocks,
+            order: $order,
+            full: $force,
+            html: $force ? implode("\n", $rendered) : '',
             css: $collector->compiledCss(),
             selectedBlockId: $this->blocks[$this->selectedIndex]['id'] ?? null,
             mode: $this->mode,
@@ -475,6 +657,18 @@ class VisualPageBuilder extends Page
     public function insertBlockAt(string $type, int $position): void
     {
         $definition = app(BlockRegistry::class)->get($type);
+        $requiredProduct = $definition?->requiresProduct();
+
+        if ($requiredProduct !== null && ! app(LicenseManager::class)->isProductEntitled($requiredProduct)) {
+            Notification::make()
+                ->title('Pro license required')
+                ->body('Activate the '.$requiredProduct.' license from Licenses before adding this block.')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
         $defaults = $definition?->defaultData() ?? [];
         $data = array_merge([
             'motion' => 'none',
@@ -1119,51 +1313,61 @@ class VisualPageBuilder extends Page
         ])['blocks'];
     }
 
-    public function saveDraft(): void
+    public function saveDraft(bool $silent = false, ?int $clientSeq = null): bool
     {
         if ($this->record === null || ! $this->record->exists) {
-            return;
+            return false;
         }
 
         Gate::authorize('update', $this->record);
 
-        $sanitized = $this->sanitizedDocument();
-        $originalDocument = $this->record->document;
+        if ($this->readOnly) {
+            $this->autosaveStatus = 'Read only — '.($this->lockOwnerName ?: 'another editor').' is editing this page';
 
-        $this->record->setAttribute('document', $sanitized);
-        $this->record->setAttribute('title', $this->pageTitle !== '' ? $this->pageTitle : $this->record->title);
-        $revision = $this->record->createRevision(Auth::user(), 'Saved draft from Visual Page Builder', true);
+            if (! $silent) {
+                Notification::make()
+                    ->title('This page is locked by another editor')
+                    ->body($this->autosaveStatus)
+                    ->warning()
+                    ->send();
+            }
 
-        $pageMeta = [
-            'title' => $this->pageTitle !== '' ? $this->pageTitle : $this->record->title,
-            'slug' => $this->pageSlug !== '' ? Str::slug($this->pageSlug) : $this->record->slug,
-            'meta_title' => $this->metaTitle !== '' ? $this->metaTitle : null,
-            'meta_description' => $this->metaDescription !== '' ? $this->metaDescription : null,
-            'hide_header' => $this->hideHeader,
-            'hide_footer' => $this->hideFooter,
-            'hide_announcement_bar' => $this->hideAnnouncementBar,
-            'published_at' => $this->pagePublishedAt ?: $this->record->published_at,
-        ];
-
-        if ($this->record->status === CmsPage::STATUS_PUBLISHED) {
-            $this->record->forceFill(['document' => $originalDocument, ...$pageMeta])->saveQuietly();
-        } else {
-            $this->record->forceFill([
-                'document' => $sanitized,
-                'schema_version' => $sanitized['schema_version'],
-                'status' => $this->pageStatus,
-                ...$pageMeta,
-            ])->save();
+            return false;
         }
 
+        $result = app(PageDraftService::class)->save(
+            $this->record,
+            $this->currentDraftPayload(),
+            Auth::user(),
+            $this->draftVersion,
+            $this->editLockToken !== '' ? $this->editLockToken : null,
+            true,
+            'Saved draft from Visual Page Builder',
+            $this->pageStatus,
+        );
+
+        if (! $result['ok']) {
+            return $this->handleDraftFailure($result, $silent);
+        }
+
+        $this->applySavedPage($result['page']);
         $this->autosaveStatus = 'Saved at '.now()->format('H:i:s');
 
         app(AuditLogger::class)->record('page.builder_draft_saved', $this->record, [
-            'revision_id' => $revision->id,
-            'version' => $revision->version,
+            'revision_id' => $result['revision']?->id,
+            'version' => $result['revision']?->version,
         ]);
 
-        Notification::make()->title("Draft revision v{$revision->version} saved")->success()->send();
+        $this->dispatch('builder-draft-saved', clientSeq: $clientSeq);
+
+        if (! $silent) {
+            Notification::make()
+                ->title('Draft revision v'.$result['revision']?->version.' saved')
+                ->success()
+                ->send();
+        }
+
+        return true;
     }
 
     public function publish(): void
@@ -1174,32 +1378,45 @@ class VisualPageBuilder extends Page
 
         Gate::authorize('publish', $this->record);
 
-        $sanitized = $this->sanitizedDocument();
+        if ($this->readOnly) {
+            Notification::make()
+                ->title('This page is locked by another editor')
+                ->warning()
+                ->send();
 
-        $this->record->update([
-            'title' => $this->pageTitle !== '' ? $this->pageTitle : $this->record->title,
-            'slug' => $this->pageSlug !== '' ? Str::slug($this->pageSlug) : $this->record->slug,
-            'meta_title' => $this->metaTitle !== '' ? $this->metaTitle : null,
-            'meta_description' => $this->metaDescription !== '' ? $this->metaDescription : null,
-            'hide_header' => $this->hideHeader,
-            'hide_footer' => $this->hideFooter,
-            'hide_announcement_bar' => $this->hideAnnouncementBar,
-            'document' => $sanitized,
-            'schema_version' => $sanitized['schema_version'],
-            'status' => CmsPage::STATUS_PUBLISHED,
-            'published_at' => $this->pagePublishedAt ?: ($this->record->published_at ?? now()),
-        ]);
+            return;
+        }
 
+        $result = app(PageDraftService::class)->publish(
+            $this->record,
+            $this->currentDraftPayload(),
+            Auth::user(),
+            $this->draftVersion,
+            $this->editLockToken !== '' ? $this->editLockToken : null,
+            'Published from Visual Page Builder',
+        );
+
+        if (! $result['ok']) {
+            $this->handleDraftFailure($result, false);
+
+            return;
+        }
+
+        $this->applySavedPage($result['page']);
         $this->pageStatus = CmsPage::STATUS_PUBLISHED;
-        $revision = $this->record->createRevision(Auth::user(), 'Published from Visual Page Builder', false);
         $this->autosaveStatus = 'Published at '.now()->format('H:i:s');
 
         app(AuditLogger::class)->record('page.published', $this->record, [
-            'revision_id' => $revision->id,
-            'version' => $revision->version,
+            'revision_id' => $result['revision']?->id,
+            'version' => $result['revision']?->version,
         ]);
 
-        Notification::make()->title("Published revision v{$revision->version}")->success()->send();
+        $this->dispatch('builder-draft-saved', clientSeq: null, version: $this->draftVersion);
+
+        Notification::make()
+            ->title('Published revision v'.$result['revision']?->version)
+            ->success()
+            ->send();
     }
 
     public function restoreRevision(int $revisionId): void
@@ -1210,15 +1427,230 @@ class VisualPageBuilder extends Page
 
         Gate::authorize('update', $this->record);
 
-        $revision = $this->record->revisions()->findOrFail($revisionId);
-        $doc = is_array($revision->document) ? $revision->document : [];
+        if ($this->readOnly) {
+            Notification::make()->title('This page is locked by another editor')->warning()->send();
 
-        $this->pageTitle = $revision->title;
-        $this->blocks = $this->normalizeBlocks(is_array($doc['blocks'] ?? null) ? $doc['blocks'] : []);
+            return;
+        }
+
+        $revision = $this->record->revisions()->findOrFail($revisionId);
+
+        $result = app(PageDraftService::class)->save(
+            $this->record,
+            [
+                'title' => $revision->title,
+                'metadata' => is_array($revision->metadata) ? $revision->metadata : $this->record->liveMetadata(),
+                'document' => is_array($revision->document)
+                    ? $revision->document
+                    : ['schema_version' => DocumentSchema::CURRENT_VERSION, 'blocks' => []],
+            ],
+            Auth::user(),
+            $this->draftVersion,
+            $this->editLockToken !== '' ? $this->editLockToken : null,
+            true,
+            "Loaded revision v{$revision->version} into draft",
+            $this->pageStatus,
+        );
+
+        if (! $result['ok']) {
+            $this->handleDraftFailure($result, false);
+
+            return;
+        }
+
+        $this->applySavedPage($result['page'], loadDocument: true);
+        $this->closeRevisionCompare();
         $this->clampSelection();
         $this->pushHistory();
+        $this->dispatchCanvasSync();
+        $this->dispatch('builder-draft-saved', clientSeq: null);
 
-        Notification::make()->title("Loaded revision v{$revision->version} into canvas")->success()->send();
+        Notification::make()
+            ->title("Loaded revision v{$revision->version} into the working draft")
+            ->success()
+            ->send();
+    }
+
+    /**
+     * @return array{title: string, metadata: array<string, mixed>, document: array<string, mixed>}
+     */
+    private function currentDraftPayload(): array
+    {
+        return [
+            'title' => $this->pageTitle,
+            'metadata' => [
+                'slug' => $this->pageSlug,
+                'meta_title' => $this->metaTitle,
+                'meta_description' => $this->metaDescription,
+                'hide_header' => $this->hideHeader,
+                'hide_footer' => $this->hideFooter,
+                'hide_announcement_bar' => $this->hideAnnouncementBar,
+                'published_at' => $this->pagePublishedAt,
+            ],
+            'document' => $this->sanitizedDocument(),
+        ];
+    }
+
+    /**
+     * @param  array{ok: bool, reason: string, message: string, page: CmsPage|null, revision: mixed}  $result
+     */
+    private function handleDraftFailure(array $result, bool $silent): bool
+    {
+        $this->autosaveStatus = match ($result['reason']) {
+            'locked' => 'Locked by another editor',
+            'conflict' => 'Conflict — reload required',
+            'invalid' => 'Validation failed',
+            default => 'Save failed',
+        };
+
+        if ($result['reason'] === 'locked') {
+            $lock = $this->record !== null
+                ? app(PageEditLockService::class)->current($this->record)
+                : null;
+
+            $this->readOnly = true;
+            $this->lockOwnerName = $lock?->user?->name ?? 'another editor';
+        }
+
+        if ($result['reason'] === 'conflict') {
+            $this->saveConflict = true;
+        }
+
+        if (! $silent) {
+            Notification::make()
+                ->title('Could not save the draft')
+                ->body($result['message'])
+                ->danger()
+                ->send();
+        }
+
+        $this->dispatch('builder-save-failed', reason: $result['reason'], message: $result['message']);
+
+        return false;
+    }
+
+    private function applySavedPage(?CmsPage $page, bool $loadDocument = false): void
+    {
+        if ($page === null) {
+            return;
+        }
+
+        $this->record = $page;
+        $this->draftVersion = (int) $page->draft_version;
+        $this->hasDraft = $page->hasDraft();
+        $this->saveConflict = false;
+        $this->pageStatus = (string) $page->status;
+
+        $metadata = $page->draftMetadata();
+        $this->pageTitle = $page->draftTitle();
+        $this->pageSlug = (string) ($metadata['slug'] ?? $page->slug);
+        $this->metaTitle = (string) ($metadata['meta_title'] ?? '');
+        $this->metaDescription = (string) ($metadata['meta_description'] ?? '');
+        $this->hideHeader = (bool) ($metadata['hide_header'] ?? false);
+        $this->hideFooter = (bool) ($metadata['hide_footer'] ?? false);
+        $this->hideAnnouncementBar = (bool) ($metadata['hide_announcement_bar'] ?? false);
+        $this->pagePublishedAt = $this->formatPublishedAt($metadata['published_at'] ?? null);
+
+        if ($loadDocument) {
+            $document = $page->draftDocument();
+            $this->schemaVersion = (int) $document['schema_version'];
+            $this->blocks = $this->normalizeBlocks($document['blocks'] ?? []);
+        }
+    }
+
+    /**
+     * Renew (or attempt to acquire) the page edit lease. Called periodically by
+     * the builder UI while the tab is open.
+     */
+    public function heartbeat(): void
+    {
+        if ($this->record === null || ! $this->record->exists || $this->embedded) {
+            return;
+        }
+
+        $result = app(PageEditLockService::class)->heartbeat(
+            $this->record,
+            Auth::user(),
+            $this->editLockToken !== '' ? $this->editLockToken : null,
+        );
+
+        if ($result['acquired'] && $result['lock'] !== null && $result['token'] !== null) {
+            $wasReadOnly = $this->readOnly;
+
+            $this->editLockToken = $result['token'];
+            $this->readOnly = false;
+            $this->lockOwnerName = '';
+
+            if ($wasReadOnly) {
+                $this->dispatch('builder-lock-acquired');
+            }
+
+            return;
+        }
+
+        $wasReadOnly = $this->readOnly;
+
+        $this->readOnly = true;
+        $this->lockOwnerName = $result['lock']?->user?->name ?? 'another editor';
+
+        if (! $wasReadOnly) {
+            $this->dispatch('builder-lock-lost');
+        }
+    }
+
+    public function reloadDraft(): void
+    {
+        if ($this->record === null || ! $this->record->exists) {
+            return;
+        }
+
+        Gate::authorize('update', $this->record);
+
+        $page = CmsPage::query()->findOrFail($this->record->getKey());
+
+        $this->applySavedPage($page, loadDocument: true);
+        $this->clampSelection();
+        $this->pushHistory(dispatch: false);
+        $this->dispatchCanvasSync();
+        $this->dispatch('builder-draft-saved', clientSeq: null);
+        $this->autosaveStatus = 'Reloaded latest draft at '.now()->format('H:i:s');
+
+        Notification::make()->title('Reloaded the latest saved draft')->success()->send();
+    }
+
+    public function compareRevision(int $revisionId): void
+    {
+        if ($this->record === null || ! $this->record->exists) {
+            return;
+        }
+
+        Gate::authorize('update', $this->record);
+
+        $revision = $this->record->revisions()->findOrFail($revisionId);
+        $currentPayload = $this->currentDraftPayload();
+
+        $this->revisionDiff = app(RevisionDiff::class)->compare(
+            [
+                'title' => (string) $revision->title,
+                // Legacy revisions did not snapshot metadata. Avoid reporting
+                // every metadata field as changed for those old rows.
+                'metadata' => is_array($revision->metadata) ? $revision->metadata : $currentPayload['metadata'],
+                'document' => is_array($revision->document)
+                    ? $revision->document
+                    : ['schema_version' => DocumentSchema::CURRENT_VERSION, 'blocks' => []],
+            ],
+            $currentPayload,
+        );
+
+        $this->compareRevisionId = $revision->id;
+        $this->compareRevisionVersion = $revision->version;
+    }
+
+    public function closeRevisionCompare(): void
+    {
+        $this->compareRevisionId = null;
+        $this->compareRevisionVersion = null;
+        $this->revisionDiff = [];
     }
 
     public function insertPattern(string $patternKey): void
@@ -1252,6 +1684,54 @@ class VisualPageBuilder extends Page
         $this->pushHistory();
     }
 
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function getProTemplatesProperty(): array
+    {
+        return app(ProTemplateLibrary::class)->all();
+    }
+
+    public function insertProTemplate(string $slug): void
+    {
+        $template = collect(app(ProTemplateLibrary::class)->all())->firstWhere('slug', $slug);
+        if (! is_array($template) || empty($template['blocks'])) {
+            return;
+        }
+
+        if (empty($template['licensed'])) {
+            Notification::make()
+                ->title('Pro license required')
+                ->body('Unlock this template in the Marketplace to insert it.')
+                ->warning()
+                ->send();
+
+            return;
+        }
+
+        $newBlocks = [];
+        foreach ($template['blocks'] as $block) {
+            if (! is_array($block)) {
+                continue;
+            }
+            $block['id'] = Str::uuid()->toString();
+            $newBlocks[] = $block;
+        }
+
+        if ($newBlocks === []) {
+            return;
+        }
+
+        $position = $this->selectedIndex >= 0 ? $this->selectedIndex + 1 : count($this->blocks);
+        $position = max(0, min($position, count($this->blocks)));
+        array_splice($this->blocks, $position, 0, $newBlocks);
+
+        $this->selectedIndex = $position;
+        $this->sidebarTab = 'block';
+        $this->clampSelection();
+        $this->pushHistory();
+    }
+
     public function insertPreset(int $presetId): void
     {
         $this->insertPresetAt($presetId, count($this->blocks));
@@ -1280,6 +1760,294 @@ class VisualPageBuilder extends Page
         $this->sidebarTab = 'block';
         $this->clampSelection();
         $this->pushHistory();
+    }
+
+    public function saveSelectedAsTemplate(): void
+    {
+        if (! isset($this->blocks[$this->selectedIndex])) {
+            Notification::make()->title('Select a block to save as a template')->warning()->send();
+
+            return;
+        }
+
+        try {
+            $block = $this->sanitizedDocument()['blocks'][$this->selectedIndex] ?? null;
+        } catch (\Throwable $exception) {
+            Notification::make()
+                ->title('Template could not be saved')
+                ->body($exception->getMessage())
+                ->danger()
+                ->send();
+            $this->templateStatus = 'Template save failed: '.$exception->getMessage();
+
+            return;
+        }
+
+        if (! is_array($block)) {
+            Notification::make()->title('The selected block could not be prepared for a template')->danger()->send();
+
+            return;
+        }
+
+        $this->storeTemplate([$block], 'Selected section');
+    }
+
+    public function savePageAsTemplate(): void
+    {
+        $blocks = $this->sanitizedDocument()['blocks'] ?? [];
+        if ($blocks === []) {
+            Notification::make()->title('Add at least one block before saving a page template')->warning()->send();
+
+            return;
+        }
+
+        $this->storeTemplate($blocks, 'Page');
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $blocks
+     */
+    private function storeTemplate(array $blocks, string $fallbackName): void
+    {
+        Gate::authorize('update', $this->record);
+
+        $name = trim($this->templateName);
+        if ($name === '') {
+            $name = $fallbackName.' '.now()->format('Y-m-d H:i');
+        }
+
+        $category = in_array($this->templateCategory, PageTemplate::CATEGORIES, true)
+            ? $this->templateCategory
+            : PageTemplate::CATEGORY_SECTION;
+
+        try {
+            $document = app(DocumentSchema::class)->validate([
+                'schema_version' => $this->schemaVersion,
+                'blocks' => $blocks,
+            ]);
+        } catch (\Throwable $exception) {
+            Notification::make()
+                ->title('Template validation failed')
+                ->body($exception->getMessage())
+                ->danger()
+                ->send();
+            $this->templateStatus = 'Template validation failed: '.$exception->getMessage();
+
+            return;
+        }
+
+        $template = PageTemplate::query()->create([
+            'name' => mb_substr($name, 0, 120),
+            'description' => $this->templateDescription !== '' ? mb_substr(trim($this->templateDescription), 0, 500) : null,
+            'category' => $category,
+            'schema_version' => $document['schema_version'],
+            'document' => $document,
+            'created_by' => Auth::id(),
+        ]);
+
+        app(AuditLogger::class)->record('page_template.created_from_builder', $template, [
+            'page_id' => $this->record?->id,
+            'block_count' => count($document['blocks']),
+            'category' => $category,
+        ]);
+
+        $this->templateName = '';
+        $this->templateDescription = '';
+        $this->templateCategory = PageTemplate::CATEGORY_SECTION;
+        $this->templateStatus = "Saved template: {$template->name}";
+
+        Notification::make()->title("Saved template: {$template->name}")->success()->send();
+    }
+
+    public function insertTemplate(int $templateId): void
+    {
+        $this->insertTemplateAt($templateId, count($this->blocks));
+    }
+
+    public function insertTemplateAt(int $templateId, int $position): void
+    {
+        $template = PageTemplate::query()->find($templateId);
+        if ($template === null) {
+            return;
+        }
+
+        $newBlocks = [];
+        foreach ($template->blocks() as $block) {
+            if (is_array($block)) {
+                $newBlocks[] = $this->freshBlockTree($block);
+            }
+        }
+
+        if ($newBlocks === []) {
+            return;
+        }
+
+        $clamped = max(0, min($position, count($this->blocks)));
+        array_splice($this->blocks, $clamped, 0, $newBlocks);
+
+        $this->selectedIndex = $clamped;
+        $this->sidebarTab = 'block';
+        $this->clampSelection();
+        $this->pushHistory();
+
+        Notification::make()->title("Inserted template: {$template->name}")->success()->send();
+    }
+
+    /**
+     * @param  array<string, mixed>  $block
+     * @return array<string, mixed>
+     */
+    private function freshBlockTree(array $block): array
+    {
+        $block['id'] = Str::uuid()->toString();
+        unset($block['locks'], $block['preset_id'], $block['sync_mode']);
+
+        if (is_array($block['data']['blocks'] ?? null)) {
+            $block['data']['blocks'] = array_values(array_map(
+                fn (mixed $child): array => is_array($child) ? $this->freshBlockTree($child) : [],
+                array_filter($block['data']['blocks'], static fn (mixed $child): bool => is_array($child))
+            ));
+        }
+
+        foreach (['columns', 'tabs', 'items', 'slides'] as $collectionKey) {
+            if (! is_array($block['data'][$collectionKey] ?? null)) {
+                continue;
+            }
+
+            foreach ($block['data'][$collectionKey] as $containerIndex => $container) {
+                if (! is_array($container) || ! is_array($container['blocks'] ?? null)) {
+                    continue;
+                }
+
+                $block['data'][$collectionKey][$containerIndex]['blocks'] = array_values(array_map(
+                    fn (mixed $child): array => is_array($child) ? $this->freshBlockTree($child) : [],
+                    array_filter($container['blocks'], static fn (mixed $child): bool => is_array($child))
+                ));
+            }
+        }
+
+        return $block;
+    }
+
+    public function deleteTemplate(int $templateId): void
+    {
+        $template = PageTemplate::query()->find($templateId);
+        if ($template === null) {
+            return;
+        }
+
+        $user = Auth::user();
+        if ($user === null || (! $user->isAdministrator() && $template->created_by !== $user->getKey())) {
+            Notification::make()->title('You cannot delete this template')->warning()->send();
+
+            return;
+        }
+
+        $name = $template->name;
+        $template->delete();
+        $this->templateStatus = "Deleted template: {$name}";
+        Notification::make()->title("Deleted template: {$name}")->success()->send();
+    }
+
+    public function exportTemplate(int $templateId): void
+    {
+        $template = PageTemplate::query()->find($templateId);
+        if ($template === null) {
+            return;
+        }
+
+        try {
+            $json = app(BuilderPortabilityService::class)->exportTemplate(
+                $template->blocks(),
+                $template->name,
+                $template->description,
+                $template->category,
+                $template->schema_version,
+            );
+        } catch (\Throwable $exception) {
+            Notification::make()
+                ->title('Template export failed')
+                ->body($exception->getMessage())
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        $this->dispatch(
+            'builder-template-export',
+            json: $json,
+            filename: ($template->slug ?: 'template').'.json',
+        );
+
+        Notification::make()->title("Exported template: {$template->name}")->success()->send();
+    }
+
+    public function importTemplate(): void
+    {
+        Gate::authorize('update', $this->record);
+
+        $json = trim($this->templateImportJson);
+
+        if ($this->templateUpload !== null) {
+            if (! method_exists($this->templateUpload, 'get')) {
+                Notification::make()->title('The uploaded file could not be read')->danger()->send();
+
+                return;
+            }
+
+            $json = (string) $this->templateUpload->get();
+        }
+
+        if ($json === '') {
+            Notification::make()->title('Choose a template JSON file or paste a template payload first')->warning()->send();
+
+            return;
+        }
+
+        try {
+            $parsed = app(BuilderPortabilityService::class)->importTemplate($json);
+        } catch (\Throwable $exception) {
+            $this->templateStatus = 'Template import failed: '.$exception->getMessage();
+
+            Notification::make()
+                ->title('Template import failed')
+                ->body($exception->getMessage())
+                ->danger()
+                ->send();
+
+            return;
+        }
+
+        $template = PageTemplate::query()->create([
+            'name' => $parsed['name'],
+            'description' => $parsed['description'],
+            'category' => $parsed['category'],
+            'schema_version' => $parsed['schema_version'],
+            'document' => [
+                'schema_version' => $parsed['schema_version'],
+                'blocks' => $parsed['blocks'],
+            ],
+            'created_by' => Auth::id(),
+        ]);
+
+        app(AuditLogger::class)->record('page_template.imported', $template, [
+            'page_id' => $this->record?->id,
+            'block_count' => count($parsed['blocks']),
+            'global_classes_imported' => $parsed['global_classes_imported'],
+        ]);
+
+        $this->templateImportJson = '';
+        $this->templateUpload = null;
+        $this->templateStatus = "Imported template: {$template->name}";
+
+        Notification::make()
+            ->title("Imported template: {$template->name}")
+            ->body($parsed['global_classes_imported'] > 0
+                ? "{$parsed['global_classes_imported']} global style(s) imported."
+                : null)
+            ->success()
+            ->send();
     }
 
     public function openMediaModal(string $targetField = 'media_url'): void
@@ -1316,7 +2084,7 @@ class VisualPageBuilder extends Page
     }
 
     /**
-     * @return array<int, array{id: int, version: int, title: string, created_at: ?string}>
+     * @return array<int, array{id: int, version: int, title: string, created_at: ?string, is_autosave: bool, is_published: bool, notes: ?string}>
      */
     public function getRevisionsProperty(): array
     {
@@ -1332,6 +2100,9 @@ class VisualPageBuilder extends Page
                 'version' => $rev->version,
                 'title' => $rev->title,
                 'created_at' => $rev->created_at?->diffForHumans(),
+                'is_autosave' => $rev->is_autosave,
+                'is_published' => $rev->is_published,
+                'notes' => $rev->notes,
             ])
             ->all();
     }
@@ -1355,31 +2126,62 @@ class VisualPageBuilder extends Page
     }
 
     /**
+     * @return array<int, array{id: int, name: string, description: ?string, category: string, block_count: int, is_owner: bool}>
+     */
+    public function getSavedTemplatesProperty(): array
+    {
+        $userId = Auth::id();
+
+        return PageTemplate::query()
+            ->orderByDesc('id')
+            ->limit(50)
+            ->get()
+            ->map(fn (PageTemplate $template): array => [
+                'id' => $template->id,
+                'name' => $template->name,
+                'description' => $template->description,
+                'category' => $template->category,
+                'block_count' => count($template->blocks()),
+                'is_owner' => $userId !== null && $template->created_by === $userId,
+            ])
+            ->all();
+    }
+
+    /**
      * @return array{schema_version: int, blocks: array<int, array<string, mixed>>}
      */
     public function sanitizedDocument(): array
     {
+        return [
+            'schema_version' => $this->schemaVersion,
+            'blocks' => self::snapshotDetachedPresets($this->sanitizeBlockTree($this->blocks)),
+        ];
+    }
+
+    /**
+     * @param  array<int, mixed>  $blocks
+     * @return array<int, array<string, mixed>>
+     */
+    private function sanitizeBlockTree(array $blocks): array
+    {
         $cleanedBlocks = [];
 
-        foreach ($this->blocks as $block) {
+        foreach ($blocks as $block) {
+            if (! is_array($block)) {
+                continue;
+            }
+
             $data = is_array($block['data'] ?? null) ? $block['data'] : [];
-
-            foreach (['cta_url', 'button_url', 'url', 'media_url'] as $urlKey) {
-                if (isset($data[$urlKey]) && is_string($data[$urlKey])) {
-                    $data[$urlKey] = $this->sanitizeUrl($data[$urlKey]);
-                }
-            }
-
-            foreach (['body', 'description', 'subheading'] as $richKey) {
-                if (isset($data[$richKey]) && (is_string($data[$richKey]) || is_array($data[$richKey]))) {
-                    $data[$richKey] = self::sanitizeRichText($data[$richKey]);
-                }
-            }
+            $data = $this->sanitizeDataValues($data);
 
             if (($block['type'] ?? '') === 'form' && ! empty($data['fields']) && is_array($data['fields'])) {
                 $seen = [];
                 $uniqueFields = [];
                 foreach ($data['fields'] as $field) {
+                    if (! is_array($field)) {
+                        continue;
+                    }
+
                     $name = strtolower(trim((string) ($field['name'] ?? '')));
                     if ($name !== '' && ! isset($seen[$name])) {
                         $seen[$name] = true;
@@ -1389,14 +2191,62 @@ class VisualPageBuilder extends Page
                 $data['fields'] = $uniqueFields;
             }
 
+            if (is_array($data['blocks'] ?? null)) {
+                $data['blocks'] = $this->sanitizeBlockTree($data['blocks']);
+            }
+
+            foreach (['columns', 'tabs', 'items', 'slides'] as $containerKey) {
+                if (! is_array($data[$containerKey] ?? null)) {
+                    continue;
+                }
+
+                foreach ($data[$containerKey] as $index => $container) {
+                    if (is_array($container) && is_array($container['blocks'] ?? null)) {
+                        $data[$containerKey][$index]['blocks'] = $this->sanitizeBlockTree($container['blocks']);
+                    }
+                }
+            }
+
             $block['data'] = $data;
             $cleanedBlocks[] = $block;
         }
 
-        return [
-            'schema_version' => $this->schemaVersion,
-            'blocks' => self::snapshotDetachedPresets($cleanedBlocks),
-        ];
+        return $cleanedBlocks;
+    }
+
+    /**
+     * Sanitize URL and rich-text values at any depth (repeatable rows included).
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function sanitizeDataValues(array $data): array
+    {
+        foreach ($data as $key => $value) {
+            if (is_string($key)
+                && in_array($key, ['body', 'description', 'subheading'], true)
+                && (is_string($value) || is_array($value))) {
+                $data[$key] = self::sanitizeRichText($value);
+
+                continue;
+            }
+
+            if (is_string($key)
+                && ($key === 'url' || str_ends_with($key, '_url'))
+                && is_string($value)) {
+                $data[$key] = $this->sanitizeUrl($value);
+
+                continue;
+            }
+
+            // Recurse through arrays with numeric keys too, such as repeater
+            // rows, so nested URLs and rich text cannot bypass sanitization.
+            if (is_array($value)) {
+                $data[$key] = $this->sanitizeDataValues($value);
+            }
+        }
+
+        return $data;
     }
 
     private function sanitizeUrl(string $url): string
@@ -1473,18 +2323,24 @@ class VisualPageBuilder extends Page
     }
 
     /**
-     * @return array<int, array{type: string, label: string, icon: string, category: string, keywords: array<int, string>}>
+     * @return array<int, array{type: string, label: string, icon: string, category: string, keywords: array<int, string>, requires_product: string|null, locked: bool}>
      */
     public function availableWidgets(): array
     {
+        $entitled = app(LicenseManager::class)->entitledProductSlugs();
         $all = [];
+
         foreach (app(BlockRegistry::class)->all() as $definition) {
+            $requiredProduct = $definition->requiresProduct();
+
             $all[] = [
                 'type' => $definition->type(),
                 'label' => $definition->label(),
                 'icon' => $definition->icon(),
                 'category' => $definition->category(),
                 'keywords' => $definition->keywords(),
+                'requires_product' => $requiredProduct,
+                'locked' => $requiredProduct !== null && ! in_array($requiredProduct, $entitled, true),
             ];
         }
 

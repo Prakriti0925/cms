@@ -7,12 +7,15 @@ use App\Filament\Pages\VisualPageBuilder;
 use App\Filament\Resources\Pages\PageResource;
 use App\PageBuilder\DocumentSchema;
 use Filament\Resources\Pages\CreateRecord;
+use Filament\Support\Enums\Width;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\On;
 
 class CreatePage extends CreateRecord
 {
     protected static string $resource = PageResource::class;
+
+    protected Width|string|null $maxContentWidth = Width::Full;
 
     /**
      * Sync blocks edited in the embedded VisualPageBuilder into the CreatePage form state.
