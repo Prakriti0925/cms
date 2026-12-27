@@ -115,6 +115,11 @@ class PageRenderer
             ? GlobalClass::query()->whereIn('slug', array_values(array_unique($referencedSlugs)))->get()
             : collect();
 
+        $rootTokenCss = app(DesignSystemService::class)->compileRootCss();
+        if ($rootTokenCss !== '') {
+            $assetCollector->addCompiledCss($rootTokenCss);
+        }
+
         $compiledCss = BlockStyleHelper::compilePageCss($validated['blocks'], $globalClasses);
         if ($compiledCss !== '') {
             $assetCollector->addCompiledCss($compiledCss);
@@ -124,6 +129,9 @@ class PageRenderer
             $type = $block['type'];
             $blockVersion = $block['schema_version'] ?? 1;
             $data = is_array($block['data'] ?? null) ? $block['data'] : [];
+            if (! $editorMode && ! empty($data['_hidden'])) {
+                continue;
+            }
             $style = is_array($data['style'] ?? ($block['style'] ?? null)) ? ($data['style'] ?? $block['style']) : [];
             $motion = is_string($data['motion'] ?? ($block['motion'] ?? null)) && in_array($data['motion'] ?? $block['motion'], ['none', 'fade_up', 'fade_in'], true)
                 ? (string) ($data['motion'] ?? $block['motion'])
@@ -143,7 +151,9 @@ class PageRenderer
                         continue;
                     }
 
-                    $data = is_array($preset->data) ? $preset->data : [];
+                    $masterData = is_array($preset->data) ? $preset->data : [];
+                    $instanceOverrides = is_array($block['overrides'] ?? null) ? $block['overrides'] : [];
+                    $data = array_merge($masterData, $instanceOverrides);
                     $blockVersion = $preset->schema_version;
                 }
             }
