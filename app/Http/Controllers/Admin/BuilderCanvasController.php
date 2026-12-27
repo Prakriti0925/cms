@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Content\Models\Page;
 use App\Http\Controllers\Controller;
+use App\PageBuilder\BlockIdNormalizer;
 use App\PageBuilder\PageRenderer;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Gate;
@@ -14,7 +15,7 @@ class BuilderCanvasController extends Controller
     {
         Gate::authorize('update', $page);
 
-        $document = $page->draftDocument();
+        $document = BlockIdNormalizer::normalize($page->draftDocument(), $page->getKey());
         $metadata = $page->draftMetadata();
 
         $canvasPage = clone $page;

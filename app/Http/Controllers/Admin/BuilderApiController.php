@@ -13,9 +13,12 @@ use App\Filament\Pages\VisualPageBuilder;
 use App\Http\Controllers\Controller;
 use App\Licensing\LicenseManager;
 use App\PageBuilder\BlockDefinition;
+use App\PageBuilder\BlockIdNormalizer;
 use App\PageBuilder\BlockRegistry;
+use App\PageBuilder\BlockStyleHelper;
 use App\PageBuilder\BrandKit;
 use App\PageBuilder\BuilderRenderProtocol;
+use App\PageBuilder\DesignSystemService;
 use App\PageBuilder\DocumentSchema;
 use App\PageBuilder\Exceptions\InvalidDocumentSchemaException;
 use App\PageBuilder\HtmlSanitizer;
@@ -33,6 +36,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 
@@ -174,17 +178,9 @@ class BuilderApiController extends Controller
         $lock = $lockResult['lock'];
         $lockAcquired = (bool) $lockResult['acquired'];
 
-        $document = $page->draftDocument();
+        $document = BlockIdNormalizer::normalize($page->draftDocument(), $page->getKey());
         $draftMetadata = $page->draftMetadata();
-
-        $normalizedBlocks = [];
-        foreach (($document['blocks'] ?? []) as $blk) {
-            if (! is_array($blk) || empty($blk['type'])) {
-                continue;
-            }
-            $blk['id'] = is_string($blk['id'] ?? null) && $blk['id'] !== '' ? $blk['id'] : Str::uuid()->toString();
-            $normalizedBlocks[] = $blk;
-        }
+        $normalizedBlocks = $document['blocks'] ?? [];
 
         $widgets = [];
         foreach ($blocks->all() as $def) {
@@ -488,7 +484,7 @@ class BuilderApiController extends Controller
             $globalClasses = ($referencedSlugs !== [] && Schema::hasTable('global_classes'))
                 ? GlobalClass::query()->whereIn('slug', array_values(array_unique($referencedSlugs)))->get()
                 : collect();
-            $fullCss = \App\PageBuilder\BlockStyleHelper::compilePageCss($sanitized['blocks'], $globalClasses);
+            $fullCss = BlockStyleHelper::compilePageCss($sanitized['blocks'], $globalClasses);
             if ($fullCss !== '') {
                 $collector->addCompiledCss($fullCss);
             }
@@ -1077,11 +1073,173 @@ class BuilderApiController extends Controller
             ->map(static fn (Media $media): array => [
                 'id' => $media->id,
                 'filename' => $media->filename,
-                'url' => \Illuminate\Support\Facades\Storage::disk($media->disk ?: 'public')->url($media->path),
+                'url' => Storage::disk($media->disk ?: 'public')->url($media->path),
                 'alt' => $media->alt ?? '',
             ])
             ->values();
 
         return response()->json(['items' => $items]);
+    }
+
+    public function getDesignSystem(Request $request, DesignSystemService $designSystem): JsonResponse
+    {
+        Gate::authorize('viewAny', Page::class);
+
+        $tokens = $designSystem->getTokens();
+
+        return response()->json([
+            'tokens' => $tokens,
+            'root_css' => $designSystem->compileRootCss($tokens),
+        ]);
+    }
+
+    public function updateDesignSystem(Request $request, DesignSystemService $designSystem): JsonResponse
+    {
+        abort_unless($request->user()?->isAdministrator() === true, 403, 'Only Administrators may update global design tokens.');
+
+        $validated = $request->validate([
+            'tokens' => ['required', 'array'],
+            'tokens.colors' => ['sometimes', 'array'],
+            'tokens.spacing' => ['sometimes', 'array'],
+            'tokens.radii' => ['sometimes', 'array'],
+            'tokens.shadows' => ['sometimes', 'array'],
+            'tokens.typography' => ['sometimes', 'array'],
+        ]);
+
+        $saved = $designSystem->saveTokens($validated['tokens']);
+
+        return response()->json([
+            'tokens' => $saved,
+            'root_css' => $designSystem->compileRootCss($saved),
+        ]);
+    }
+
+    public function listGlobalClasses(Request $request): JsonResponse
+    {
+        Gate::authorize('viewAny', Page::class);
+
+        $classes = GlobalClass::query()
+            ->orderBy('category')
+            ->orderBy('name')
+            ->get()
+            ->map(static fn (GlobalClass $gc): array => [
+                'id' => $gc->id,
+                'name' => $gc->name,
+                'slug' => $gc->slug,
+                'category' => $gc->category,
+                'styles' => $gc->styles ?? [],
+                'is_system' => (bool) $gc->is_system,
+            ])
+            ->values();
+
+        return response()->json(['classes' => $classes]);
+    }
+
+    public function upsertGlobalClass(Request $request): JsonResponse
+    {
+        abort_unless($request->user()?->isAdministrator() === true, 403, 'Only Administrators may manage global CSS classes.');
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:80'],
+            'slug' => ['required', 'string', 'max:64', 'regex:/^[a-z][a-z0-9-]*$/'],
+            'category' => ['sometimes', 'nullable', 'string', 'max:40'],
+            'styles' => ['required', 'array'],
+        ]);
+
+        $class = GlobalClass::query()->updateOrCreate(
+            ['slug' => $validated['slug']],
+            [
+                'name' => $validated['name'],
+                'category' => $validated['category'] ?? 'custom',
+                'styles' => $validated['styles'],
+                'created_by' => $request->user()->getKey(),
+            ],
+        );
+
+        return response()->json([
+            'class' => [
+                'id' => $class->id,
+                'name' => $class->name,
+                'slug' => $class->slug,
+                'category' => $class->category,
+                'styles' => $class->styles ?? [],
+                'is_system' => (bool) $class->is_system,
+            ],
+            'css' => BlockStyleHelper::compileSelectorCss('.cms-cls-'.$class->slug, is_array($class->styles) ? $class->styles : []),
+        ]);
+    }
+
+    public function deleteGlobalClass(Request $request, string $slug): JsonResponse
+    {
+        abort_unless($request->user()?->isAdministrator() === true, 403, 'Only Administrators may delete global CSS classes.');
+
+        $class = GlobalClass::query()->where('slug', $slug)->firstOrFail();
+        if ($class->is_system) {
+            return response()->json(['error' => 'System classes cannot be deleted.'], 422);
+        }
+
+        $class->delete();
+
+        return response()->json(['deleted' => $slug]);
+    }
+
+    public function listComponents(Request $request): JsonResponse
+    {
+        Gate::authorize('viewAny', Page::class);
+
+        $components = BlockPreset::query()
+            ->latest('id')
+            ->get()
+            ->map(static fn (BlockPreset $preset): array => [
+                'id' => $preset->id,
+                'name' => $preset->name,
+                'slug' => $preset->slug,
+                'block_type' => $preset->block_type,
+                'schema_version' => $preset->schema_version,
+                'sync_mode' => $preset->sync_mode,
+                'data' => $preset->data ?? [],
+            ])
+            ->values();
+
+        return response()->json(['components' => $components]);
+    }
+
+    public function updateComponent(Request $request, BlockPreset $preset): JsonResponse
+    {
+        abort_unless($request->user()?->isAdministrator() === true, 403, 'Only Administrators may update master components.');
+
+        $validated = $request->validate([
+            'name' => ['sometimes', 'string', 'max:120'],
+            'data' => ['required', 'array'],
+            'sync_mode' => ['sometimes', 'string', 'in:linked,detached'],
+        ]);
+
+        $preset->fill([
+            'name' => $validated['name'] ?? $preset->name,
+            'data' => $validated['data'],
+            'sync_mode' => $validated['sync_mode'] ?? $preset->sync_mode,
+        ]);
+        $preset->save();
+
+        return response()->json([
+            'component' => [
+                'id' => $preset->id,
+                'name' => $preset->name,
+                'slug' => $preset->slug,
+                'block_type' => $preset->block_type,
+                'sync_mode' => $preset->sync_mode,
+                'data' => $preset->data ?? [],
+            ],
+        ]);
+    }
+
+    public function deleteComponent(Request $request, BlockPreset $preset): JsonResponse
+    {
+        abort_unless($request->user()?->isAdministrator() === true, 403, 'Only Administrators may delete master components.');
+
+        $id = $preset->id;
+        $preset->delete();
+
+        return response()->json(['deleted' => $id]);
     }
 }

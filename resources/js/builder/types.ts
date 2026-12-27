@@ -2,7 +2,7 @@ export type { CanvasBridgeError, CanvasBridgeMessage } from './protocol';
 
 export type Breakpoint = 'base' | 'tablet' | 'mobile';
 export type Viewport = 'desktop' | 'tablet' | 'mobile';
-export type StyleState = 'normal' | 'hover' | 'focus' | 'active';
+export type StyleState = 'normal' | 'hover' | 'focus' | 'focus-visible' | 'active';
 export type BuilderMode = 'edit' | 'preview';
 
 export interface BlockLocks {
@@ -85,6 +85,7 @@ export interface ProTemplateDefinition {
     slug: string;
     name: string;
     kind: 'blocks' | 'pages' | 'templates';
+    category?: string;
     description: string;
     requires_product: string;
     product_slug: string;
