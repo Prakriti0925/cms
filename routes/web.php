@@ -9,6 +9,7 @@ use App\Http\Controllers\PageController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\PreviewController;
 use App\Http\Controllers\SearchController;
+use Filament\Http\Middleware\Authenticate;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', [PageController::class, 'home'])->name('home');
@@ -20,7 +21,7 @@ Route::post('/forms/{formKey}/submit', [FormSubmissionController::class, 'submit
     ->name('forms.submit');
 
 // Authenticated same-origin Visual Builder canvas iframe & Vue API routes.
-Route::middleware(['web', \Filament\Http\Middleware\Authenticate::class])->group(function (): void {
+Route::middleware(['web', Authenticate::class])->group(function (): void {
     Route::get('/admin/pages/{page}/studio', [StudioBuilderController::class, 'show'])
         ->name('builder.studio');
     Route::get('/admin/pages/builder/canvas-blank', [BuilderCanvasController::class, 'blank'])
@@ -54,6 +55,23 @@ Route::middleware(['web', \Filament\Http\Middleware\Authenticate::class])->group
         ->name('builder.api.media.index');
     Route::post('/admin/api/builder/media', [BuilderApiController::class, 'uploadMedia'])
         ->name('builder.api.media');
+    Route::get('/admin/api/builder/design-system', [BuilderApiController::class, 'getDesignSystem'])
+        ->name('builder.api.design-system.show');
+    Route::put('/admin/api/builder/design-system', [BuilderApiController::class, 'updateDesignSystem'])
+        ->name('builder.api.design-system.update');
+    Route::get('/admin/api/builder/global-classes', [BuilderApiController::class, 'listGlobalClasses'])
+        ->name('builder.api.global-classes.index');
+    Route::post('/admin/api/builder/global-classes', [BuilderApiController::class, 'upsertGlobalClass'])
+        ->name('builder.api.global-classes.store');
+    Route::delete('/admin/api/builder/global-classes/{slug}', [BuilderApiController::class, 'deleteGlobalClass'])
+        ->where('slug', '[a-z0-9-]+')
+        ->name('builder.api.global-classes.destroy');
+    Route::get('/admin/api/builder/components', [BuilderApiController::class, 'listComponents'])
+        ->name('builder.api.components.index');
+    Route::put('/admin/api/builder/components/{preset}', [BuilderApiController::class, 'updateComponent'])
+        ->name('builder.api.components.update');
+    Route::delete('/admin/api/builder/components/{preset}', [BuilderApiController::class, 'deleteComponent'])
+        ->name('builder.api.components.destroy');
 });
 
 // Temporary signed draft preview route (distinct from DesignStudio).

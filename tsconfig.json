@@ -10,6 +10,7 @@
     "esModuleInterop": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "skipLibCheck": true,
+    "allowImportingTsExtensions": true,
     "noEmit": true
   },
   "include": ["resources/js/builder/**/*.ts", "resources/js/builder/**/*.vue"]

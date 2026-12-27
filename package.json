@@ -5,7 +5,7 @@
     "scripts": {
         "build": "vite build",
         "dev": "vite",
-        "test:builder": "node --test --test-isolation=none resources/js/builder/protocol.test.mjs"
+        "test:builder": "node --test --test-isolation=none resources/js/builder/protocol.test.mjs resources/js/builder/layoutDiagnostics.test.mjs resources/js/builder/sectionTemplates.test.mjs resources/js/builder/dropResolver.test.mjs resources/js/builder/columnResize.test.mjs"
     },
     "devDependencies": {
         "@axe-core/playwright": "^4.14.1",

@@ -130,12 +130,14 @@
             transform: none !important;
         }
 
-        body[data-cms-builder-canvas="true"][data-cms-builder-mode="edit"] [data-cms-block-id] {
+        :where(body[data-cms-builder-canvas="true"][data-cms-builder-mode="edit"] [data-cms-block-id]) {
             position: relative;
-            transition: outline-color 0.12s ease, box-shadow 0.12s ease;
+        }
+
+        body[data-cms-builder-canvas="true"][data-cms-builder-mode="edit"] [data-cms-block-id] {
+            transition: outline-color 0.12s ease;
             outline: 1px dashed transparent;
             outline-offset: 2px;
-            border-radius: 4px;
             cursor: pointer;
         }
 
@@ -145,12 +147,10 @@
 
         body[data-cms-builder-canvas="true"][data-cms-builder-mode="edit"] [data-cms-block-id][data-cms-selected="true"] {
             outline: 2px solid #2563eb;
-            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
         }
 
         body[data-cms-builder-canvas="true"][data-cms-builder-mode="edit"] [data-cms-block-id][data-cms-preset-linked="1"][data-cms-selected="true"] {
             outline: 2px solid #9333ea;
-            box-shadow: 0 0 0 3px rgba(147, 51, 234, 0.18);
         }
 
         body[data-cms-builder-canvas="true"][data-cms-builder-mode="edit"] [data-cms-block-id][data-cms-empty-media="1"] {
@@ -243,7 +243,167 @@
             font-size: 12px;
             display: none;
         }
+
+        #cms-builder-resize-overlay {
+            position: fixed;
+            z-index: 9997;
+            pointer-events: none;
+            display: none;
+            box-sizing: border-box;
+        }
+
+        .cms-resize-handle {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background: #ffffff;
+            border: 2px solid #2563eb;
+            border-radius: 2px;
+            pointer-events: auto;
+            box-sizing: border-box;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+        }
+
+        .cms-resize-handle[data-dir="n"]  { top: -5px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
+        .cms-resize-handle[data-dir="s"]  { bottom: -5px; left: 50%; transform: translateX(-50%); cursor: ns-resize; }
+        .cms-resize-handle[data-dir="e"]  { right: -5px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+        .cms-resize-handle[data-dir="w"]  { left: -5px; top: 50%; transform: translateY(-50%); cursor: ew-resize; }
+        .cms-resize-handle[data-dir="ne"] { top: -5px; right: -5px; cursor: nesw-resize; }
+        .cms-resize-handle[data-dir="nw"] { top: -5px; left: -5px; cursor: nwse-resize; }
+        .cms-resize-handle[data-dir="se"] { bottom: -5px; right: -5px; cursor: nwse-resize; }
+        .cms-resize-handle[data-dir="sw"] { bottom: -5px; left: -5px; cursor: nesw-resize; }
+
+        #cms-builder-resize-hud {
+            position: fixed;
+            z-index: 10000;
+            display: none;
+            background: #0f172a;
+            color: #f8fafc;
+            font-size: 11px;
+            font-weight: 600;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            padding: 3px 8px;
+            border-radius: 5px;
+            pointer-events: none;
+            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.3);
+            white-space: nowrap;
+        }
+
+        #cms-builder-guides {
+            position: fixed;
+            inset: 0;
+            z-index: 9996;
+            pointer-events: none;
+        }
+
+        #cms-builder-col-dividers {
+            position: fixed;
+            inset: 0;
+            z-index: 9997;
+            pointer-events: none;
+        }
+
+        .cms-col-divider {
+            position: fixed;
+            width: 8px;
+            margin-left: -4px;
+            cursor: col-resize;
+            pointer-events: auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .cms-col-divider::after {
+            content: "";
+            width: 3px;
+            height: 28px;
+            border-radius: 999px;
+            background: #4f46e5;
+            box-shadow: 0 1px 4px rgba(15, 23, 42, 0.3);
+        }
+
+        .cms-guide-line-v {
+            position: fixed;
+            top: 0;
+            bottom: 0;
+            width: 1px;
+            background: #ec4899;
+            pointer-events: none;
+        }
+
+        .cms-guide-line-h {
+            position: fixed;
+            left: 0;
+            right: 0;
+            height: 1px;
+            background: #ec4899;
+            pointer-events: none;
+        }
+
+        #cms-builder-drop-indicator {
+            position: fixed;
+            z-index: 9999;
+            display: none;
+            pointer-events: none;
+            background: #2563eb;
+            border-radius: 999px;
+            box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+        }
+
+        #cms-builder-drop-indicator[data-mode="inside"] {
+            background: rgba(79, 70, 229, 0.10);
+            border: 2px dashed #4f46e5;
+            border-radius: 6px;
+            box-shadow: none;
+        }
+
+        .cms-space-handle {
+            position: absolute;
+            pointer-events: auto;
+            border-radius: 999px;
+            opacity: 0.78;
+            transition: opacity 0.12s ease, transform 0.12s ease;
+        }
+
+        .cms-space-handle:hover {
+            opacity: 1;
+        }
+
+        .cms-space-handle[data-kind="padding"] { background: #10b981; }
+        .cms-space-handle[data-kind="margin"]  { background: #f97316; }
+
+        .cms-space-handle[data-space="padding_top"]    { top: 4px; left: 50%; width: 22px; height: 5px; transform: translateX(-50%); cursor: ns-resize; }
+        .cms-space-handle[data-space="padding_bottom"] { bottom: 4px; left: 50%; width: 22px; height: 5px; transform: translateX(-50%); cursor: ns-resize; }
+        .cms-space-handle[data-space="padding_left"]   { left: 4px; top: 50%; width: 5px; height: 22px; transform: translateY(-50%); cursor: ew-resize; }
+        .cms-space-handle[data-space="padding_right"]  { right: 4px; top: 50%; width: 5px; height: 22px; transform: translateY(-50%); cursor: ew-resize; }
+
+        .cms-space-handle[data-space="margin_top"]     { top: -11px; left: calc(50% + 22px); width: 16px; height: 4px; cursor: ns-resize; }
+        .cms-space-handle[data-space="margin_bottom"]  { bottom: -11px; left: calc(50% + 22px); width: 16px; height: 4px; cursor: ns-resize; }
     </style>
+
+    <div id="cms-builder-guides" aria-hidden="true"></div>
+    <div id="cms-builder-col-dividers" aria-hidden="true"></div>
+    <div id="cms-builder-drop-indicator" aria-hidden="true"></div>
+
+    <div id="cms-builder-resize-overlay" aria-hidden="true">
+        <div class="cms-resize-handle" data-dir="n" title="Resize top"></div>
+        <div class="cms-resize-handle" data-dir="s" title="Resize bottom"></div>
+        <div class="cms-resize-handle" data-dir="e" title="Resize right"></div>
+        <div class="cms-resize-handle" data-dir="w" title="Resize left"></div>
+        <div class="cms-resize-handle" data-dir="ne" title="Resize top-right (Shift: lock ratio)"></div>
+        <div class="cms-resize-handle" data-dir="nw" title="Resize top-left (Shift: lock ratio)"></div>
+        <div class="cms-resize-handle" data-dir="se" title="Resize bottom-right (Shift: lock ratio)"></div>
+        <div class="cms-resize-handle" data-dir="sw" title="Resize bottom-left (Shift: lock ratio)"></div>
+        <div class="cms-space-handle" data-kind="padding" data-space="padding_top" title="Drag padding top"></div>
+        <div class="cms-space-handle" data-kind="padding" data-space="padding_bottom" title="Drag padding bottom"></div>
+        <div class="cms-space-handle" data-kind="padding" data-space="padding_left" title="Drag padding left"></div>
+        <div class="cms-space-handle" data-kind="padding" data-space="padding_right" title="Drag padding right"></div>
+        <div class="cms-space-handle" data-kind="margin" data-space="margin_top" title="Drag margin top"></div>
+        <div class="cms-space-handle" data-kind="margin" data-space="margin_bottom" title="Drag margin bottom"></div>
+    </div>
+
+    <div id="cms-builder-resize-hud" aria-live="polite"></div>
 
     <div id="cms-builder-rte-bar" class="cms-builder-rte-bar" role="toolbar" aria-label="Text formatting">
         <button type="button" data-cmd="bold" title="Bold">B</button>
@@ -256,7 +416,34 @@
     <div id="cms-builder-block-bar" style="position: fixed; z-index: 9998; display: none; align-items: center; gap: 3px; background: #0f172a; color: #f8fafc; padding: 3px 6px; border-radius: 6px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); font-size: 11px;">
         <span id="cms-builder-drag-handle" draggable="true" title="Drag to reorder" style="cursor: grab; color: #94a3b8; padding: 0 3px; font-weight: 700; letter-spacing: -1px;">&#8942;&#8942;</span>
         <span id="cms-builder-block-bar-label" style="font-weight: 700; text-transform: uppercase; padding: 0 4px; color: #93c5fd;"></span>
+        <span id="cms-builder-block-bar-pos" style="display: none; font-size: 9px; font-weight: 700; text-transform: uppercase; background: #7c3aed; color: #fff; padding: 1px 4px; border-radius: 3px;"></span>
+        <span id="cms-builder-block-bar-dims" style="font-family: ui-monospace, monospace; font-size: 10px; color: #cbd5e1; padding: 0 4px; border-left: 1px solid rgba(148,163,184,0.3);"></span>
+        <select id="cms-builder-layout-select" title="Convert Layout (responsive)" aria-label="Convert Layout" style="background: #1e293b; color: #e2e8f0; border: 1px solid rgba(148,163,184,0.35); border-radius: 4px; font-size: 10px; padding: 1px 4px; cursor: pointer;">
+            <option value="">Layout</option>
+            <option value="block">Block</option>
+            <option value="flex-row">Flex Row</option>
+            <option value="flex-col">Flex Col</option>
+            <option value="grid-2">Grid 2</option>
+            <option value="grid-3">Grid 3</option>
+        </select>
+        <span id="cms-builder-flex-bar" style="display: none; align-items: center; gap: 2px; border-left: 1px solid rgba(148,163,184,0.3); padding-left: 4px;">
+            <button type="button" data-style-prop="flex_direction" data-style-val="row" title="Flex Row" style="background: transparent; border: 0; color: #e2e8f0; cursor: pointer; padding: 1px 4px; font-size: 10px;">Row</button>
+            <button type="button" data-style-prop="flex_direction" data-style-val="column" title="Flex Column" style="background: transparent; border: 0; color: #e2e8f0; cursor: pointer; padding: 1px 4px; font-size: 10px;">Col</button>
+            <button type="button" data-style-prop="justify_content" data-style-val="space-between" title="Justify Space Between" style="background: transparent; border: 0; color: #93c5fd; cursor: pointer; padding: 1px 4px; font-size: 10px;">Between</button>
+            <button type="button" data-style-prop="justify_content" data-style-val="center" title="Justify Center" style="background: transparent; border: 0; color: #93c5fd; cursor: pointer; padding: 1px 4px; font-size: 10px;">Center</button>
+            <button type="button" data-style-prop="gap" data-style-val="24px" title="Gap 24px" style="background: transparent; border: 0; color: #cbd5e1; cursor: pointer; padding: 1px 4px; font-size: 10px;">24px</button>
+        </span>
+        <span id="cms-builder-grid-bar" style="display: none; align-items: center; gap: 2px; border-left: 1px solid rgba(148,163,184,0.3); padding-left: 4px;">
+            <button type="button" data-style-prop="grid_columns" data-style-val="repeat(2, minmax(0, 1fr))" title="2 Columns" style="background: transparent; border: 0; color: #93c5fd; cursor: pointer; padding: 1px 4px; font-size: 10px;">2c</button>
+            <button type="button" data-style-prop="grid_columns" data-style-val="repeat(3, minmax(0, 1fr))" title="3 Columns" style="background: transparent; border: 0; color: #93c5fd; cursor: pointer; padding: 1px 4px; font-size: 10px;">3c</button>
+            <button type="button" data-style-prop="grid_columns" data-style-val="repeat(4, minmax(0, 1fr))" title="4 Columns" style="background: transparent; border: 0; color: #93c5fd; cursor: pointer; padding: 1px 4px; font-size: 10px;">4c</button>
+            <button type="button" data-style-prop="gap" data-style-val="24px" title="Grid Gap 24px" style="background: transparent; border: 0; color: #cbd5e1; cursor: pointer; padding: 1px 4px; font-size: 10px;">24px</button>
+        </span>
+        <button type="button" data-block-act="z-forward" title="Bring Forward (z-index +1)" style="background: transparent; border: 0; color: #cbd5e1; cursor: pointer; padding: 2px 4px; border-radius: 4px;">&#8593;</button>
+        <button type="button" data-block-act="z-backward" title="Send Backward (z-index -1)" style="background: transparent; border: 0; color: #cbd5e1; cursor: pointer; padding: 2px 4px; border-radius: 4px;">&#8595;</button>
         <button type="button" data-block-act="duplicate" title="Duplicate" style="background: transparent; border: 0; color: #fff; cursor: pointer; padding: 2px 5px; border-radius: 4px;">&#10697;</button>
+        <button type="button" data-block-act="replace" title="Replace Widget" style="background: transparent; border: 0; color: #93c5fd; cursor: pointer; padding: 2px 5px; border-radius: 4px;">&#8644;</button>
+        <button type="button" data-block-act="hide" title="Hide / Show" style="background: transparent; border: 0; color: #cbd5e1; cursor: pointer; padding: 2px 5px; border-radius: 4px;">&#128065;</button>
         <button type="button" data-block-act="delete" title="Delete Block (Backspace)" style="background: #dc2626; border: 0; color: #fff; cursor: pointer; padding: 2px 6px; border-radius: 4px; font-weight: 700;">&times;</button>
     </div>
 
@@ -297,28 +484,456 @@
                 el._timer = setTimeout(() => { el.style.display = 'none'; }, 2000);
             }
 
+            let colDragState = null;
+            const colDividersLayer = document.getElementById('cms-builder-col-dividers');
+
             function positionBlockBar() {
                 const bar = document.getElementById('cms-builder-block-bar');
+                const overlay = document.getElementById('cms-builder-resize-overlay');
                 if (!bar) return;
                 if (currentMode !== 'edit' || !selectedBlockId) {
                     bar.style.display = 'none';
+                    if (overlay) overlay.style.display = 'none';
+                    if (colDividersLayer) colDividersLayer.innerHTML = '';
                     return;
                 }
                 const el = Array.from(document.querySelectorAll('[data-cms-block-id]')).find((n) => n.getAttribute('data-cms-block-id') === selectedBlockId);
                 if (!el) {
                     bar.style.display = 'none';
+                    if (overlay) overlay.style.display = 'none';
                     return;
                 }
                 const rect = el.getBoundingClientRect();
                 const lbl = document.getElementById('cms-builder-block-bar-label');
-                if (lbl) lbl.textContent = el.getAttribute('data-cms-block-type') || 'block';
+                if (lbl) {
+                    const parentBlock = el.parentElement ? el.parentElement.closest('[data-cms-block-id]') : null;
+                    const selfType = el.getAttribute('data-cms-block-type') || 'block';
+                    lbl.textContent = parentBlock
+                        ? (parentBlock.getAttribute('data-cms-block-type') || 'container') + ' › ' + selfType
+                        : selfType;
+                }
+                const dims = document.getElementById('cms-builder-block-bar-dims');
+                if (dims) dims.textContent = Math.round(rect.width) + '×' + Math.round(rect.height);
+                const cs = window.getComputedStyle(el);
+                const posBadge = document.getElementById('cms-builder-block-bar-pos');
+                if (posBadge) {
+                    if (cs.position === 'absolute' || cs.position === 'fixed' || cs.position === 'sticky') {
+                        posBadge.textContent = cs.position === 'absolute' ? 'ABS' : cs.position.toUpperCase();
+                        posBadge.style.display = 'inline-block';
+                    } else {
+                        posBadge.style.display = 'none';
+                    }
+                }
+                const flexBar = document.getElementById('cms-builder-flex-bar');
+                const gridBar = document.getElementById('cms-builder-grid-bar');
+                if (flexBar) flexBar.style.display = (cs.display === 'flex' || cs.display === 'inline-flex') ? 'inline-flex' : 'none';
+                if (gridBar) gridBar.style.display = (cs.display === 'grid' || cs.display === 'inline-grid') ? 'inline-flex' : 'none';
                 bar.style.display = 'flex';
-                bar.style.top = Math.max(6, rect.top - 30) + 'px';
-                bar.style.left = Math.max(80, Math.min(window.innerWidth - 80, rect.left + (rect.width / 2))) + 'px';
+                const topPos = rect.top >= 38 ? rect.top - 32 : Math.min(window.innerHeight - 36, rect.bottom + 8);
+                bar.style.top = Math.max(6, topPos) + 'px';
+                bar.style.left = Math.max(96, Math.min(window.innerWidth - 96, rect.left + (rect.width / 2))) + 'px';
                 bar.style.transform = 'translateX(-50%)';
+
+                if (overlay) {
+                    overlay.style.display = 'block';
+                    overlay.style.top = rect.top + 'px';
+                    overlay.style.left = rect.left + 'px';
+                    overlay.style.width = rect.width + 'px';
+                    overlay.style.height = rect.height + 'px';
+                }
+
+                renderColumnDividers(el);
             }
 
+            function isRowFlexBlock(el) {
+                if (!el) return false;
+                const type = el.getAttribute('data-cms-block-type') || '';
+                const cs = window.getComputedStyle(el);
+                if ((cs.display === 'flex' || cs.display === 'inline-flex') && cs.flexDirection.startsWith('row')) {
+                    return true;
+                }
+                if (type === 'flexbox' || type === 'columns') {
+                    const inner = el.firstElementChild;
+                    if (inner) {
+                        const ics = window.getComputedStyle(inner);
+                        if (ics.flexDirection && ics.flexDirection.startsWith('column')) return false;
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            function renderColumnDividers(selectedEl) {
+                if (!colDividersLayer) return;
+                colDividersLayer.innerHTML = '';
+                if (currentMode !== 'edit' || !selectedEl) return;
+
+                let container = selectedEl;
+                if (!isRowFlexBlock(container)) {
+                    const parentBlock = selectedEl.parentElement ? selectedEl.parentElement.closest('[data-cms-block-id]') : null;
+                    if (!isRowFlexBlock(parentBlock)) return;
+                    container = parentBlock;
+                }
+
+                const directChildren = Array.from(container.querySelectorAll('[data-cms-block-id]')).filter(
+                    (c) => c.parentElement && c.parentElement.closest('[data-cms-block-id]') === container
+                );
+                if (directChildren.length < 2) return;
+                const containerRect = container.getBoundingClientRect();
+
+                for (let i = 0; i < directChildren.length - 1; i++) {
+                    const leftEl = directChildren[i];
+                    const rightEl = directChildren[i + 1];
+                    const lr = leftEl.getBoundingClientRect();
+                    const rr = rightEl.getBoundingClientRect();
+                    const midX = (lr.right + rr.left) / 2;
+
+                    const div = document.createElement('div');
+                    div.className = 'cms-col-divider';
+                    div.setAttribute('role', 'separator');
+                    div.setAttribute('aria-orientation', 'vertical');
+                    div.setAttribute('aria-label', 'Resize adjacent columns');
+                    div.setAttribute('tabindex', '0');
+                    div.style.left = Math.round(midX) + 'px';
+                    div.style.top = Math.round(Math.min(lr.top, rr.top)) + 'px';
+                    div.style.height = Math.round(Math.max(lr.height, rr.height)) + 'px';
+
+                    div.addEventListener('pointerdown', (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const cw = Math.max(1, containerRect.width);
+                        const startLeftPct = Math.round((lr.width / cw) * 100);
+                        const startRightPct = Math.round((rr.width / cw) * 100);
+                        colDragState = {
+                            leftEl,
+                            rightEl,
+                            leftId: leftEl.getAttribute('data-cms-block-id'),
+                            rightId: rightEl.getAttribute('data-cms-block-id'),
+                            startX: e.clientX,
+                            containerW: cw,
+                            startLeftPct,
+                            startRightPct,
+                            origLeftBasis: leftEl.style.flexBasis,
+                            origRightBasis: rightEl.style.flexBasis,
+                            nextLeftPct: startLeftPct,
+                            nextRightPct: startRightPct,
+                        };
+                        if (div.setPointerCapture) {
+                            try { div.setPointerCapture(e.pointerId); } catch (_) {}
+                        }
+                    });
+
+                    div.addEventListener('keydown', (e) => {
+                        if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                        e.preventDefault();
+                        const cw = Math.max(1, containerRect.width);
+                        const curL = Math.round((lr.width / cw) * 100);
+                        const curR = Math.round((rr.width / cw) * 100);
+                        const total = Math.max(30, Math.min(100, curL + curR));
+                        const delta = e.key === 'ArrowRight' ? 5 : -5;
+                        const nextL = Math.min(total - 15, Math.max(15, curL + delta));
+                        const nextR = total - nextL;
+                        postToParent('resize-columns', {
+                            leftId: leftEl.getAttribute('data-cms-block-id'),
+                            rightId: rightEl.getAttribute('data-cms-block-id'),
+                            leftPct: nextL,
+                            rightPct: nextR,
+                        });
+                    });
+
+                    colDividersLayer.appendChild(div);
+                }
+            }
+
+            window.addEventListener('pointermove', (e) => {
+                if (!colDragState) return;
+                const s = colDragState;
+                const deltaPct = ((e.clientX - s.startX) / s.containerW) * 100;
+                const total = Math.max(30, Math.min(100, s.startLeftPct + s.startRightPct));
+                const nextL = Math.round(Math.min(total - 15, Math.max(15, s.startLeftPct + deltaPct)));
+                const nextR = Math.round(total - nextL);
+                s.nextLeftPct = nextL;
+                s.nextRightPct = nextR;
+                s.leftEl.style.flexBasis = nextL + '%';
+                s.rightEl.style.flexBasis = nextR + '%';
+                if (resizeHud) {
+                    resizeHud.textContent = nextL + '% | ' + nextR + '%';
+                    resizeHud.style.display = 'block';
+                    resizeHud.style.left = Math.min(window.innerWidth - 110, Math.max(8, e.clientX + 12)) + 'px';
+                    resizeHud.style.top = Math.min(window.innerHeight - 32, Math.max(8, e.clientY + 12)) + 'px';
+                }
+            });
+
+            function finishColDrag(cancel) {
+                if (!colDragState) return;
+                const s = colDragState;
+                colDragState = null;
+                if (resizeHud) resizeHud.style.display = 'none';
+                if (cancel) {
+                    s.leftEl.style.flexBasis = s.origLeftBasis;
+                    s.rightEl.style.flexBasis = s.origRightBasis;
+                    return;
+                }
+                postToParent('resize-columns', {
+                    leftId: s.leftId,
+                    rightId: s.rightId,
+                    leftPct: s.nextLeftPct,
+                    rightPct: s.nextRightPct,
+                });
+            }
+
+            window.addEventListener('pointerup', () => finishColDrag(false));
+            window.addEventListener('pointercancel', () => finishColDrag(true));
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && colDragState) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    finishColDrag(true);
+                }
+            }, true);
+
+            // Direct Canvas Resizing + Visual Alignment Guides + Spacing Handles
+            let resizeState = null;
+            let spaceState = null;
+            const resizeOverlay = document.getElementById('cms-builder-resize-overlay');
+            const resizeHud = document.getElementById('cms-builder-resize-hud');
+            const guidesLayer = document.getElementById('cms-builder-guides');
+
+            function clearGuides() {
+                if (guidesLayer) guidesLayer.innerHTML = '';
+            }
+
+            function renderGuides(xLines, yLines) {
+                if (!guidesLayer) return;
+                guidesLayer.innerHTML = '';
+                xLines.forEach((x) => {
+                    const d = document.createElement('div');
+                    d.className = 'cms-guide-line-v';
+                    d.style.left = Math.round(x) + 'px';
+                    guidesLayer.appendChild(d);
+                });
+                yLines.forEach((y) => {
+                    const d = document.createElement('div');
+                    d.className = 'cms-guide-line-h';
+                    d.style.top = Math.round(y) + 'px';
+                    guidesLayer.appendChild(d);
+                });
+            }
+
+            function collectSnapTargets(el) {
+                const xs = [];
+                const ys = [];
+                const parent = el.parentElement;
+                if (parent) {
+                    const pr = parent.getBoundingClientRect();
+                    xs.push(pr.left, pr.right, pr.left + pr.width / 2);
+                    ys.push(pr.top, pr.bottom, pr.top + pr.height / 2);
+                }
+                document.querySelectorAll('[data-cms-block-id]').forEach((sib) => {
+                    if (sib === el || el.contains(sib) || sib.contains(el)) return;
+                    const sr = sib.getBoundingClientRect();
+                    xs.push(sr.left, sr.right, sr.left + sr.width / 2);
+                    ys.push(sr.top, sr.bottom, sr.top + sr.height / 2);
+                });
+                return { xs, ys };
+            }
+
+            function snapPx(val, disableSnap) {
+                if (disableSnap) return Math.round(val);
+                return Math.round(val / 8) * 8;
+            }
+
+            if (resizeOverlay) {
+                resizeOverlay.addEventListener('pointerdown', (e) => {
+                    const spaceHandle = e.target.closest('.cms-space-handle');
+                    if (spaceHandle && currentMode === 'edit' && selectedBlockId) {
+                        const el = Array.from(document.querySelectorAll('[data-cms-block-id]')).find((n) => n.getAttribute('data-cms-block-id') === selectedBlockId);
+                        if (!el) return;
+                        e.preventDefault();
+                        e.stopPropagation();
+                        const prop = spaceHandle.getAttribute('data-space') || 'padding_top';
+                        const cssProp = prop.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+                        const cs = window.getComputedStyle(el);
+                        const startVal = Number.parseFloat(cs[cssProp] || '0') || 0;
+                        spaceState = {
+                            el,
+                            blockId: selectedBlockId,
+                            prop,
+                            cssProp,
+                            startX: e.clientX,
+                            startY: e.clientY,
+                            startVal,
+                            origInline: el.style[cssProp],
+                            nextVal: null,
+                        };
+                        if (spaceHandle.setPointerCapture) {
+                            try { spaceHandle.setPointerCapture(e.pointerId); } catch (_) {}
+                        }
+                        return;
+                    }
+
+                    const handle = e.target.closest('.cms-resize-handle');
+                    if (!handle || currentMode !== 'edit' || !selectedBlockId) return;
+                    const el = Array.from(document.querySelectorAll('[data-cms-block-id]')).find((n) => n.getAttribute('data-cms-block-id') === selectedBlockId);
+                    if (!el) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+
+                    const rect = el.getBoundingClientRect();
+                    const dir = handle.getAttribute('data-dir') || 'se';
+                    resizeState = {
+                        el,
+                        blockId: selectedBlockId,
+                        dir,
+                        startX: e.clientX,
+                        startY: e.clientY,
+                        startW: rect.width,
+                        startH: rect.height,
+                        ratio: rect.height > 0 ? rect.width / rect.height : 1,
+                        origWidth: el.style.width,
+                        origHeight: el.style.height,
+                        snapTargets: collectSnapTargets(el),
+                        nextW: null,
+                        nextH: null,
+                    };
+                    if (handle.setPointerCapture) {
+                        try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+                    }
+                });
+            }
+
+            window.addEventListener('pointermove', (e) => {
+                if (spaceState) {
+                    const s = spaceState;
+                    const isHorizontal = s.prop.endsWith('_left') || s.prop.endsWith('_right');
+                    const delta = isHorizontal ? (e.clientX - s.startX) : (e.clientY - s.startY);
+                    const signed = (s.prop.endsWith('_right') || s.prop.endsWith('_bottom')) ? -delta : delta;
+                    const raw = s.startVal + signed;
+                    const snapped = e.altKey ? Math.round(raw) : Math.round(raw / 4) * 4;
+                    const clamped = s.prop.startsWith('padding_') ? Math.max(0, snapped) : Math.max(-120, snapped);
+                    s.el.style[s.cssProp] = clamped + 'px';
+                    s.nextVal = clamped;
+                    positionBlockBar();
+                    if (resizeHud) {
+                        resizeHud.textContent = s.prop.replace('_', ' ') + ': ' + clamped + 'px';
+                        resizeHud.style.display = 'block';
+                        resizeHud.style.left = Math.min(window.innerWidth - 150, Math.max(8, e.clientX + 12)) + 'px';
+                        resizeHud.style.top = Math.min(window.innerHeight - 32, Math.max(8, e.clientY + 12)) + 'px';
+                    }
+                    return;
+                }
+
+                if (!resizeState) return;
+                const s = resizeState;
+                const dx = e.clientX - s.startX;
+                const dy = e.clientY - s.startY;
+                const disableSnap = e.altKey;
+                const isCorner = s.dir.length === 2;
+
+                let newW = null;
+                let newH = null;
+
+                if (s.dir.includes('e')) newW = Math.max(32, snapPx(s.startW + dx, disableSnap));
+                if (s.dir.includes('w')) newW = Math.max(32, snapPx(s.startW - dx, disableSnap));
+                if (s.dir.includes('s')) newH = Math.max(24, snapPx(s.startH + dy, disableSnap));
+                if (s.dir.includes('n')) newH = Math.max(24, snapPx(s.startH - dy, disableSnap));
+
+                if (isCorner && e.shiftKey && newW !== null) {
+                    newH = Math.max(24, Math.round(newW / s.ratio));
+                }
+
+                if (newW !== null) {
+                    s.el.style.width = newW + 'px';
+                    s.nextW = newW;
+                }
+                if (newH !== null) {
+                    s.el.style.height = newH + 'px';
+                    s.nextH = newH;
+                }
+
+                const rect = s.el.getBoundingClientRect();
+                const matchedX = [];
+                const matchedY = [];
+                if (!disableSnap && s.snapTargets) {
+                    const edgesX = [rect.left, rect.right, rect.left + rect.width / 2];
+                    for (const tx of s.snapTargets.xs) {
+                        if (edgesX.some((ex) => Math.abs(ex - tx) <= 6)) matchedX.push(tx);
+                    }
+                    const edgesY = [rect.top, rect.bottom, rect.top + rect.height / 2];
+                    for (const ty of s.snapTargets.ys) {
+                        if (edgesY.some((ey) => Math.abs(ey - ty) <= 6)) matchedY.push(ty);
+                    }
+                }
+                renderGuides(matchedX.slice(0, 3), matchedY.slice(0, 3));
+
+                positionBlockBar();
+                if (resizeHud) {
+                    const lockTxt = isCorner && e.shiftKey ? ' (locked)' : '';
+                    resizeHud.textContent = Math.round(rect.width) + ' × ' + Math.round(rect.height) + ' px' + lockTxt;
+                    resizeHud.style.display = 'block';
+                    resizeHud.style.left = Math.min(window.innerWidth - 130, Math.max(8, e.clientX + 12)) + 'px';
+                    resizeHud.style.top = Math.min(window.innerHeight - 32, Math.max(8, e.clientY + 12)) + 'px';
+                }
+            });
+
+            function finishResize(cancel) {
+                clearGuides();
+                if (spaceState) {
+                    const s = spaceState;
+                    spaceState = null;
+                    if (resizeHud) resizeHud.style.display = 'none';
+                    if (cancel) {
+                        s.el.style[s.cssProp] = s.origInline;
+                        positionBlockBar();
+                        return;
+                    }
+                    if (s.nextVal !== null) {
+                        const styles = {};
+                        styles[s.prop] = s.nextVal + 'px';
+                        postToParent('update-styles-batch', { blockId: s.blockId, styles });
+                    }
+                    return;
+                }
+                if (!resizeState) return;
+                const s = resizeState;
+                resizeState = null;
+                if (resizeHud) resizeHud.style.display = 'none';
+
+                if (cancel) {
+                    s.el.style.width = s.origWidth;
+                    s.el.style.height = s.origHeight;
+                    positionBlockBar();
+                    return;
+                }
+
+                const payload = { blockId: s.blockId };
+                if (s.nextW !== null) payload.width = s.nextW + 'px';
+                if (s.nextH !== null) payload.height = s.nextH + 'px';
+                if (payload.width || payload.height) {
+                    postToParent('resize-block', payload);
+                }
+            }
+
+            window.addEventListener('pointerup', () => finishResize(false));
+            window.addEventListener('pointercancel', () => finishResize(true));
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && (resizeState || spaceState)) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    finishResize(true);
+                }
+            }, true);
+
             let draggingBlockId = null;
+            let dropTargetInfo = null;
+            const dropIndicator = document.getElementById('cms-builder-drop-indicator');
+            const CONTAINER_TYPES = new Set(['div_block', 'flexbox', 'grid', 'columns', 'section']);
+
+            function clearDropIndicator() {
+                dropTargetInfo = null;
+                if (dropIndicator) dropIndicator.style.display = 'none';
+            }
+
             const dragHandle = document.getElementById('cms-builder-drag-handle');
             if (dragHandle) {
                 dragHandle.addEventListener('dragstart', (e) => {
@@ -329,36 +944,138 @@
                         e.dataTransfer.setData('text/plain', selectedBlockId);
                     }
                 });
-                dragHandle.addEventListener('dragend', () => { draggingBlockId = null; });
+                dragHandle.addEventListener('dragend', () => {
+                    draggingBlockId = null;
+                    clearDropIndicator();
+                });
             }
 
             document.addEventListener('dragover', (e) => {
-                if (draggingBlockId && e.target.closest('[data-cms-block-id]')) {
-                    e.preventDefault();
+                if (!draggingBlockId) return;
+                // Smooth edge autoscroll
+                if (e.clientY < 56) window.scrollBy(0, -14);
+                else if (e.clientY > window.innerHeight - 56) window.scrollBy(0, 14);
+
+                const targetEl = e.target.closest('[data-cms-block-id]');
+                if (!targetEl) {
+                    clearDropIndicator();
+                    return;
+                }
+                const targetId = targetEl.getAttribute('data-cms-block-id');
+                if (!targetId || targetId === draggingBlockId) {
+                    clearDropIndicator();
+                    return;
+                }
+                e.preventDefault();
+
+                const rect = targetEl.getBoundingClientRect();
+                const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+                const relY = (e.clientY - rect.top) / Math.max(1, rect.height);
+                const targetType = targetEl.getAttribute('data-cms-block-type') || '';
+                const parentCs = targetEl.parentElement ? window.getComputedStyle(targetEl.parentElement) : null;
+                const isHorizontalFlex = Boolean(
+                    parentCs &&
+                    (parentCs.display === 'flex' || parentCs.display === 'inline-flex') &&
+                    parentCs.flexDirection.startsWith('row')
+                );
+                const isGridParent = Boolean(
+                    parentCs && (parentCs.display === 'grid' || parentCs.display === 'inline-grid')
+                );
+
+                let position = (isHorizontalFlex ? relX : relY) < 0.5 ? 'before' : 'after';
+                if (CONTAINER_TYPES.has(targetType) && relY >= 0.25 && relY <= 0.75) {
+                    position = 'inside';
+                } else if (!isHorizontalFlex && !CONTAINER_TYPES.has(targetType) && relY >= 0.2 && relY <= 0.8) {
+                    if (relX < 0.18) position = 'left';
+                    else if (relX > 0.82) position = 'right';
+                }
+
+                dropTargetInfo = { targetId, position };
+                if (dropIndicator) {
+                    const isVerticalLine = isHorizontalFlex || position === 'left' || position === 'right';
+                    dropIndicator.setAttribute('data-mode', position === 'inside' ? 'inside' : (isGridParent ? 'grid-cell' : (isVerticalLine ? 'vertical' : 'horizontal')));
+                    dropIndicator.style.display = 'block';
+                    if (position === 'inside') {
+                        dropIndicator.style.left = rect.left + 'px';
+                        dropIndicator.style.top = rect.top + 'px';
+                        dropIndicator.style.width = rect.width + 'px';
+                        dropIndicator.style.height = rect.height + 'px';
+                    } else if (isVerticalLine) {
+                        const onLeft = position === 'before' || position === 'left';
+                        dropIndicator.style.left = (onLeft ? rect.left - 2 : rect.right - 1) + 'px';
+                        dropIndicator.style.top = rect.top + 'px';
+                        dropIndicator.style.width = '3px';
+                        dropIndicator.style.height = rect.height + 'px';
+                    } else {
+                        dropIndicator.style.left = rect.left + 'px';
+                        dropIndicator.style.top = (position === 'before' ? rect.top - 2 : rect.bottom - 1) + 'px';
+                        dropIndicator.style.width = rect.width + 'px';
+                        dropIndicator.style.height = '3px';
+                    }
                 }
             });
 
             document.addEventListener('drop', (e) => {
-                if (!draggingBlockId) return;
-                const targetEl = e.target.closest('[data-cms-block-id]');
-                if (!targetEl) return;
-                e.preventDefault();
-                const toIndex = Number(targetEl.getAttribute('data-cms-block-index'));
-                if (!Number.isNaN(toIndex)) {
-                    postToParent('reorder-block', { blockId: draggingBlockId, position: toIndex });
+                if (!draggingBlockId || !dropTargetInfo) {
+                    draggingBlockId = null;
+                    clearDropIndicator();
+                    return;
                 }
+                e.preventDefault();
+                postToParent('drop-block', {
+                    draggedId: draggingBlockId,
+                    targetId: dropTargetInfo.targetId,
+                    position: dropTargetInfo.position,
+                    duplicate: Boolean(e.altKey),
+                });
                 draggingBlockId = null;
+                clearDropIndicator();
             });
+
+            window.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && draggingBlockId) {
+                    draggingBlockId = null;
+                    clearDropIndicator();
+                }
+            }, true);
+
+            const layoutSelect = document.getElementById('cms-builder-layout-select');
+            if (layoutSelect) {
+                layoutSelect.addEventListener('click', (e) => e.stopPropagation());
+                layoutSelect.addEventListener('change', (e) => {
+                    e.stopPropagation();
+                    const mode = layoutSelect.value;
+                    if (mode && selectedBlockId) {
+                        postToParent('convert-layout', { blockId: selectedBlockId, mode });
+                    }
+                    layoutSelect.value = '';
+                });
+            }
 
             const blockBar = document.getElementById('cms-builder-block-bar');
             if (blockBar) {
                 blockBar.addEventListener('click', (e) => {
                     e.stopPropagation();
+                    const styleBtn = e.target.closest('button[data-style-prop]');
+                    if (styleBtn && selectedBlockId) {
+                        const prop = styleBtn.getAttribute('data-style-prop');
+                        const val = styleBtn.getAttribute('data-style-val');
+                        if (prop && val) {
+                            const styles = {};
+                            styles[prop] = val;
+                            postToParent('update-styles-batch', { blockId: selectedBlockId, styles });
+                        }
+                        return;
+                    }
                     const btn = e.target.closest('button[data-block-act]');
                     if (!btn || !selectedBlockId) return;
                     const act = btn.getAttribute('data-block-act');
                     if (act === 'delete') postToParent('delete-block', { blockId: selectedBlockId });
                     else if (act === 'duplicate') postToParent('duplicate-block', { blockId: selectedBlockId });
+                    else if (act === 'replace') postToParent('replace-block', { blockId: selectedBlockId });
+                    else if (act === 'hide') postToParent('toggle-hide-block', { blockId: selectedBlockId });
+                    else if (act === 'z-forward') postToParent('z-index-action', { blockId: selectedBlockId, action: 'forward' });
+                    else if (act === 'z-backward') postToParent('z-index-action', { blockId: selectedBlockId, action: 'backward' });
                 });
             }
             window.addEventListener('scroll', positionBlockBar, { passive: true });
