@@ -105,7 +105,7 @@ class AtomicEditorTest extends TestCase
         ]);
         $this->assertStringContainsString('@media (prefers-reduced-motion: no-preference)', $motionCss);
         $this->assertStringContainsString('cmsFadeUp 600ms ease 100ms both', $motionCss);
-        $this->assertStringContainsString('@media (max-width: 640px)', $motionCss);
+        $this->assertStringContainsString('@media (max-width: 767px)', $motionCss);
     }
 
     public function test_custom_css_permission_gate_and_global_class_attachment_in_builder(): void

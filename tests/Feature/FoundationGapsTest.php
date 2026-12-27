@@ -52,7 +52,7 @@ class FoundationGapsTest extends TestCase
 
         $this->assertStringContainsString('.cms-cls-card { padding: 2rem;', $css);
         $this->assertStringContainsString('@media (max-width: 1024px)', $css);
-        $this->assertStringContainsString('@media (max-width: 640px)', $css);
+        $this->assertStringContainsString('@media (max-width: 767px)', $css);
         $this->assertStringContainsString('.cms-cls-card:hover', $css);
 
         // Injection payloads are stripped

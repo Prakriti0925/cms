@@ -66,7 +66,7 @@ class StyleEngineNineAccordionsTest extends TestCase
         $this->assertStringContainsString('.cms-blk-hero-1:focus', $css);
         $this->assertStringContainsString('.cms-blk-hero-1:active', $css);
         $this->assertStringContainsString('@media (max-width: 1024px)', $css);
-        $this->assertStringContainsString('@media (max-width: 640px)', $css);
+        $this->assertStringContainsString('@media (max-width: 767px)', $css);
     }
 
     public function test_legacy_flat_style_normalizes_cleanly_into_base_normal(): void
