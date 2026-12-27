@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import type { ProTemplateDefinition } from './types';
+import {
+    CURATED_SECTION_TEMPLATES,
+    SECTION_TEMPLATE_CATEGORIES,
+    filterSectionTemplates,
+    type SectionTemplateCategory,
+} from './sectionTemplates';
 
 const props = defineProps<{
     open: boolean;
@@ -15,6 +21,12 @@ const emit = defineEmits<{
 }>();
 
 const activeTab = ref<'blocks' | 'pages' | 'templates'>('blocks');
+const selectedSectionCategory = ref<SectionTemplateCategory>('All');
+
+const allTemplates = computed<ProTemplateDefinition[]>(() => [
+    ...CURATED_SECTION_TEMPLATES,
+    ...props.templates,
+]);
 
 const tabs: Array<{ key: 'blocks' | 'pages' | 'templates'; label: string }> = [
     { key: 'blocks', label: 'Sections' },
@@ -47,12 +59,16 @@ const blockLabels: Record<string, string> = {
     text: 'Text',
 };
 
-const visibleTemplates = computed(() =>
-    props.templates.filter((template) => template.kind === activeTab.value),
-);
+const visibleTemplates = computed(() => {
+    const byKind = allTemplates.value.filter((template) => template.kind === activeTab.value);
+    if (activeTab.value === 'blocks') {
+        return filterSectionTemplates(byKind, selectedSectionCategory.value);
+    }
+    return byKind;
+});
 
 function countFor(kind: 'blocks' | 'pages' | 'templates'): number {
-    return props.templates.filter((template) => template.kind === kind).length;
+    return allTemplates.value.filter((template) => template.kind === kind).length;
 }
 
 function productUrl(template: ProTemplateDefinition): string {
@@ -121,6 +137,25 @@ function blockSummary(template: ProTemplateDefinition): string[] {
                     >
                         Browse all Pro products
                     </a>
+                </div>
+
+                <div
+                    v-if="activeTab === 'blocks'"
+                    class="flex flex-wrap items-center gap-1.5 border-b border-gray-200 bg-gray-50/70 px-5 py-2 dark:border-gray-700 dark:bg-gray-800/50"
+                >
+                    <button
+                        v-for="cat in SECTION_TEMPLATE_CATEGORIES"
+                        :key="cat"
+                        type="button"
+                        :data-section-cat="cat"
+                        @click="selectedSectionCategory = cat"
+                        :class="selectedSectionCategory === cat
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-white text-gray-600 hover:bg-gray-100 dark:bg-gray-900 dark:text-gray-300'"
+                        class="rounded-full border border-gray-200 px-2.5 py-0.5 text-[11px] font-semibold dark:border-gray-700"
+                    >
+                        {{ cat }}
+                    </button>
                 </div>
 
                 <div style="padding: 1.25rem; overflow-y: auto;">

@@ -1,13 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import ImageFocalPointEditor from './ImageFocalPointEditor.vue';
 import InspectorFieldRenderer from './InspectorFieldRenderer.vue';
 import InspectorStylePanel from './InspectorStylePanel.vue';
+import LayoutInspector from './LayoutInspector.vue';
 import type { BlockNode, Breakpoint, StyleState, WidgetDefinition } from './types';
 
 const props = defineProps<{
     block: BlockNode;
     widget: WidgetDefinition;
-    activeTab: 'general' | 'style' | 'interactions';
+    activeTab: 'general' | 'layout' | 'style' | 'interactions';
     breakpoint: Breakpoint;
     styleState: StyleState;
     brandSwatches: Record<string, string>;
@@ -15,18 +17,27 @@ const props = defineProps<{
     canLock: boolean;
     mediaUploadUrl: string;
     csrfToken: string;
+    allBlocks?: BlockNode[];
 }>();
 
 const emit = defineEmits<{
-    (e: 'update:activeTab', tab: 'general' | 'style' | 'interactions'): void;
+    (e: 'update:activeTab', tab: 'general' | 'layout' | 'style' | 'interactions'): void;
     (e: 'update:styleState', state: StyleState): void;
     (e: 'updateField', field: string, value: unknown): void;
     (e: 'updateStyle', prop: string, value: string): void;
+    (e: 'updateStylesBatch', entries: Record<string, string>): void;
+    (e: 'applyColumnProportions', ratios: number[]): void;
+    (e: 'resetBreakpoint'): void;
+    (e: 'selectBlock', blockId: string): void;
     (e: 'updateAnchor', value: string): void;
     (e: 'updateInteraction', key: string, value: unknown): void;
     (e: 'toggleLock', key: 'move' | 'delete' | 'content_only'): void;
     (e: 'attachClass', slug: string): void;
     (e: 'detachClass', slug: string): void;
+    (e: 'detachInstance'): void;
+    (e: 'replace'): void;
+    (e: 'saveAsComponent'): void;
+    (e: 'openDesignSystem'): void;
     (e: 'applyRawJson', data: Record<string, unknown>): void;
     (e: 'copyBlock'): void;
     (e: 'pasteBlock'): void;
@@ -64,13 +75,43 @@ function onRawJsonChange(event: Event): void {
                 <span class="truncate text-xs font-bold">{{ widget.label }}</span>
                 <span class="rounded bg-gray-200 text-[10px] font-semibold uppercase text-gray-600 dark:bg-gray-700 dark:text-gray-300" style="padding: 0.1rem 0.4rem;">{{ widget.category }}</span>
             </div>
-            <span v-if="isLinkedPreset" class="rounded bg-purple-600 text-[10px] font-semibold text-white" style="padding: 0.1rem 0.45rem;">Linked</span>
+            <div class="flex items-center gap-1">
+                <button
+                    v-if="!readOnly"
+                    type="button"
+                    @click="emit('replace')"
+                    class="rounded border border-gray-300 px-1.5 py-0.5 text-[9px] font-semibold text-gray-600 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+                    title="Replace this widget"
+                >
+                    Replace
+                </button>
+                <button
+                    v-if="!readOnly && !isLinkedPreset"
+                    type="button"
+                    @click="emit('saveAsComponent')"
+                    class="rounded border border-indigo-300 px-1.5 py-0.5 text-[9px] font-semibold text-indigo-600 hover:bg-indigo-50 dark:border-indigo-700 dark:text-indigo-300"
+                    title="Save as reusable component"
+                >
+                    + Comp
+                </button>
+                <template v-if="isLinkedPreset">
+                    <span class="rounded bg-purple-600 text-[10px] font-semibold text-white" style="padding: 0.1rem 0.45rem;">Linked</span>
+                    <button
+                        type="button"
+                        @click="emit('detachInstance')"
+                        class="rounded border border-purple-300 px-1.5 py-0.5 text-[9px] font-semibold text-purple-700 hover:bg-purple-50 dark:border-purple-700 dark:text-purple-300"
+                        title="Detach from master component"
+                    >
+                        Detach
+                    </button>
+                </template>
+            </div>
         </div>
 
-        <!-- Segmented Tab Bar: General | Style | Interactions -->
-        <div class="grid grid-cols-3 rounded-lg bg-gray-100 dark:bg-gray-800" style="padding: 0.25rem; gap: 0.25rem;">
+        <!-- Segmented Tab Bar: General | Layout | Style | Interactions -->
+        <div class="grid grid-cols-4 rounded-lg bg-gray-100 dark:bg-gray-800" style="padding: 0.25rem; gap: 0.25rem;">
             <button
-                v-for="tab in (['general', 'style', 'interactions'] as const)"
+                v-for="tab in (['general', 'layout', 'style', 'interactions'] as const)"
                 :key="tab"
                 type="button"
                 @click="emit('update:activeTab', tab)"
@@ -96,6 +137,16 @@ function onRawJsonChange(event: Event): void {
                     @update:model-value="emit('updateField', field.name, $event)"
                 />
 
+                <ImageFocalPointEditor
+                    v-if="block.type === 'image'"
+                    :image-url="typeof block.data?.media_url === 'string' ? block.data.media_url : (typeof block.data?.url === 'string' ? block.data.url : '')"
+                    :style-obj="((block.data?.style ?? {}) as Record<string, any>)"
+                    :breakpoint="breakpoint"
+                    :style-state="styleState"
+                    :read-only="false"
+                    @update="emit('updateStyle', 'object_position', $event)"
+                />
+
                 <p v-if="widget.inspector_fields.length === 0" class="text-xs text-gray-500">
                     This block has no content fields — use the <strong>Style</strong> or <strong>Interactions</strong> tabs.
                 </p>
@@ -113,6 +164,22 @@ function onRawJsonChange(event: Event): void {
                 </details>
             </template>
 
+            <!-- Unified Layout Tab -->
+            <LayoutInspector
+                v-else-if="activeTab === 'layout'"
+                :style-obj="((block.data?.style ?? {}) as Record<string, any>)"
+                :breakpoint="breakpoint"
+                :style-state="styleState"
+                :read-only="false"
+                :all-blocks="allBlocks"
+                :child-count="Array.isArray(block.data?.blocks) ? block.data.blocks.length : 0"
+                @update-style="(prop, val) => emit('updateStyle', prop, val)"
+                @update-styles-batch="(entries) => emit('updateStylesBatch', entries)"
+                @apply-column-proportions="(ratios) => emit('applyColumnProportions', ratios)"
+                @reset-breakpoint="emit('resetBreakpoint')"
+                @select-block="(id) => emit('selectBlock', id)"
+            />
+
             <!-- Style Tab (Classes + States + 9 CSS Accordions) -->
             <InspectorStylePanel
                 v-else-if="activeTab === 'style'"
@@ -126,6 +193,7 @@ function onRawJsonChange(event: Event): void {
                 @update-custom-css="(css) => emit('updateField', 'custom_css', css)"
                 @attach-class="emit('attachClass', $event)"
                 @detach-class="emit('detachClass', $event)"
+                @open-design-system="emit('openDesignSystem')"
             />
 
             <!-- Interactions & Guardrails Tab -->

@@ -5,12 +5,14 @@ import BuilderTopBar from './BuilderTopBar.vue';
 import CanvasViewport from './CanvasViewport.vue';
 import { focusFirstIn, trapFocusKeydown } from './focusTrap';
 import OutlineTree from './OutlineTree.vue';
+import ComponentLibraryPanel, { type ReusableComponentItem } from './ComponentLibraryPanel.vue';
+import DesignSystemPanel, { type DesignTokens } from './DesignSystemPanel.vue';
 import PageSettingsPanel from './PageSettingsPanel.vue';
 import TemplateLibraryModal from './TemplateLibraryModal.vue';
 import WidgetLibrary from './WidgetLibrary.vue';
 import type { ProTemplateDefinition } from './types';
 import { createBuilderStore } from './store';
-import { findBlockLocation } from './tree';
+import { findBlockById, findBlockLocation } from './tree';
 import {
     BRIDGE_CHANNEL,
     BRIDGE_PROTOCOL_VERSION,
@@ -40,6 +42,133 @@ const sidebarRef = ref<HTMLElement | null>(null);
 const sidebarHeight = ref<number | null>(null);
 const containerWidth = ref(500);
 const widgetSearch = ref('');
+const designTokens = ref<DesignTokens>({ colors: {}, spacing: {}, radii: {}, shadows: {} });
+const reusableComponents = ref<ReusableComponentItem[]>([]);
+const componentsLoading = ref(false);
+
+async function loadReusableComponents(): Promise<void> {
+    componentsLoading.value = true;
+    try {
+        const res = await fetch('/admin/api/builder/components', {
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin',
+        });
+        if (res.ok) {
+            const json = await res.json();
+            reusableComponents.value = Array.isArray(json?.components) ? json.components : [];
+        }
+    } finally {
+        componentsLoading.value = false;
+    }
+}
+
+function openComponentsTab(): void {
+    state.leftTab = 'components';
+    state.inspectorOpen = false;
+    void loadReusableComponents();
+}
+
+function insertReusableComponent(item: ReusableComponentItem): void {
+    const blk = store.addBlock(item.block_type, undefined, undefined, undefined);
+    if (blk) {
+        blk.preset_id = item.id;
+        blk.sync_mode = item.sync_mode === 'linked' ? 'linked' : 'detached';
+        blk.data = JSON.parse(JSON.stringify(item.data ?? {}));
+        store.pushHistory();
+    }
+}
+
+async function deleteReusableComponent(item: ReusableComponentItem): Promise<void> {
+    const res = await fetch(`/admin/api/builder/components/${item.id}`, {
+        method: 'DELETE',
+        headers: { Accept: 'application/json', 'X-CSRF-TOKEN': props.csrfToken },
+        credentials: 'same-origin',
+    });
+    if (res.ok) {
+        reusableComponents.value = reusableComponents.value.filter((c) => c.id !== item.id);
+    }
+}
+const designSystemModalOpen = ref(false);
+const designTokensLoaded = ref(false);
+const designTokensDirty = ref(false);
+const designTokensSaving = ref(false);
+const designTokensMessage = ref('');
+const designTokensError = ref('');
+
+async function loadDesignTokens(): Promise<void> {
+    if (designTokensLoaded.value) return;
+    try {
+        const res = await fetch('/admin/api/builder/design-system', {
+            headers: { Accept: 'application/json' },
+            credentials: 'same-origin',
+        });
+        if (!res.ok) return;
+        const json = await res.json();
+        if (json?.tokens) {
+            designTokens.value = {
+                colors: json.tokens.colors ?? {},
+                spacing: json.tokens.spacing ?? {},
+                radii: json.tokens.radii ?? {},
+                shadows: json.tokens.shadows ?? {},
+            };
+            designTokensLoaded.value = true;
+        }
+    } catch {
+        designTokensError.value = 'Unable to load design tokens.';
+    }
+}
+
+async function saveDesignTokens(): Promise<void> {
+    designTokensSaving.value = true;
+    designTokensError.value = '';
+    designTokensMessage.value = '';
+    try {
+        const res = await fetch('/admin/api/builder/design-system', {
+            method: 'PUT',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                'X-CSRF-TOKEN': props.csrfToken,
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({ tokens: designTokens.value }),
+        });
+        if (!res.ok) {
+            let serverMsg = res.status === 403 ? 'Only Administrators can save global tokens.' : `Save failed (HTTP ${res.status}).`;
+            try {
+                const errJson = await res.json();
+                if (typeof errJson?.message === 'string' && errJson.message.trim() !== '') {
+                    serverMsg = errJson.message;
+                }
+            } catch {
+                // ignore non-JSON error body
+            }
+            designTokensError.value = serverMsg;
+            return;
+        }
+        const json = await res.json();
+        if (json?.tokens) {
+            designTokens.value = {
+                colors: json.tokens.colors ?? {},
+                spacing: json.tokens.spacing ?? {},
+                radii: json.tokens.radii ?? {},
+                shadows: json.tokens.shadows ?? {},
+            };
+        }
+        designTokensDirty.value = false;
+        designTokensMessage.value = 'Design tokens saved.';
+        await syncCanvas(true);
+    } catch (err) {
+        designTokensError.value = err instanceof Error ? err.message : 'Network error while saving design tokens.';
+    } finally {
+        designTokensSaving.value = false;
+    }
+}
+
+function openDesignSystemModal(): void {
+    designSystemModalOpen.value = true;
+    void loadDesignTokens();
+}
 const selectedCategory = ref('all');
 const draggingType = ref<string | null>(null);
 const outlineDragId = ref<string | null>(null);
@@ -204,6 +333,8 @@ let sidebarObserver: ResizeObserver | null = null;
 let renderSequence = 0;
 let documentMutationVersion = 0;
 let lockTimer: number | null = null;
+let isHydrating = true;
+let initialSyncDispatched = false;
 let autosaveTimer: number | null = null;
 
 class BuilderApiError extends Error {
@@ -284,6 +415,11 @@ function previewOrderOnCanvas(): void {
 async function syncCanvas(forceFull = false): Promise<void> {
     const frame = canvasFrame.value;
     if (!state.bootstrap || !frame?.contentWindow) return;
+
+    if (renderTimer !== null) {
+        window.clearTimeout(renderTimer);
+        renderTimer = null;
+    }
 
     const sequence = ++renderSequence;
     const requestId = String(sequence);
@@ -485,6 +621,7 @@ function handleBeforeUnload(event: BeforeUnloadEvent): void {
 }
 
 function scheduleSync(): void {
+    if (isHydrating) return;
     documentMutationVersion++;
     if (renderTimer !== null) window.clearTimeout(renderTimer);
     renderTimer = window.setTimeout(() => void syncCanvas(), 120);
@@ -497,6 +634,13 @@ function scheduleSync(): void {
             schemaVersion: state.document.schema_version,
         });
     }
+}
+
+function onCanvasIframeLoad(): void {
+    if (initialSyncDispatched) return;
+    initialSyncDispatched = true;
+    isHydrating = false;
+    void syncCanvas(true);
 }
 
 watch(() => state.document.blocks, scheduleSync, { deep: true });
@@ -594,6 +738,116 @@ watch(confirmDialog, (next, prev) => {
         }
     }
 });
+
+const replaceModal = ref<{ blockId: string; currentType: string } | null>(null);
+const replaceSearch = ref('');
+
+const saveComponentModal = ref<{
+    blockId: string;
+    blockType: string;
+    name: string;
+    syncMode: 'linked' | 'copy';
+    error: string;
+    saving: boolean;
+} | null>(null);
+
+function openSaveComponentModal(blockId: string): void {
+    const blk = findBlockById(state.document.blocks, blockId);
+    if (!blk || state.readOnly) return;
+    const defaultName = typeof blk.data?._label === 'string' && blk.data._label.trim() !== ''
+        ? blk.data._label.trim()
+        : `${blk.type.replace(/_/g, ' ')} component`;
+    saveComponentModal.value = {
+        blockId: blk.id,
+        blockType: blk.type,
+        name: defaultName,
+        syncMode: 'linked',
+        error: '',
+        saving: false,
+    };
+}
+
+async function submitSaveComponent(): Promise<void> {
+    const modal = saveComponentModal.value;
+    if (!modal || !state.bootstrap || modal.saving) return;
+    const trimmed = modal.name.trim();
+    if (trimmed.length < 2) {
+        modal.error = 'Component name must be at least 2 characters.';
+        return;
+    }
+    if (reusableComponents.value.some((c) => c.name.toLowerCase() === trimmed.toLowerCase())) {
+        modal.error = 'A component with this name already exists.';
+        return;
+    }
+    const blk = findBlockById(state.document.blocks, modal.blockId);
+    if (!blk) {
+        modal.error = 'Selected block no longer exists.';
+        return;
+    }
+    modal.saving = true;
+    modal.error = '';
+    try {
+        await apiJson(state.bootstrap.urls.presets, 'POST', {
+            name: trimmed,
+            block_type: blk.type,
+            schema_version: blk.schema_version ?? 1,
+            sync_mode: modal.syncMode,
+            data: JSON.parse(JSON.stringify(blk.data ?? {})),
+        });
+        saveComponentModal.value = null;
+        state.statusMessage = `Saved "${trimmed}" to Component Library`;
+        await loadReusableComponents();
+    } catch (err) {
+        modal.error = err instanceof Error ? err.message : 'Failed to save component.';
+    } finally {
+        if (saveComponentModal.value) saveComponentModal.value.saving = false;
+    }
+}
+
+const filteredReplaceWidgets = computed(() => {
+    const all = state.bootstrap?.widgets ?? [];
+    const q = replaceSearch.value.trim().toLowerCase();
+    return all.filter((w) => {
+        if (replaceModal.value && w.type === replaceModal.value.currentType) return false;
+        if (!q) return true;
+        return (
+            w.label.toLowerCase().includes(q) ||
+            w.type.toLowerCase().includes(q) ||
+            w.category.toLowerCase().includes(q)
+        );
+    });
+});
+
+function isReplaceCompatible(targetType: string): boolean {
+    if (!replaceModal.value) return false;
+    const all = state.bootstrap?.widgets ?? [];
+    const cur = all.find((w) => w.type === replaceModal.value?.currentType);
+    const nxt = all.find((w) => w.type === targetType);
+    if (!cur || !nxt) return false;
+    return cur.category === nxt.category;
+}
+
+function confirmReplaceWidget(newType: string): void {
+    const modal = replaceModal.value;
+    if (!modal) return;
+    const apply = () => {
+        const ok = store.replaceBlock(modal.blockId, newType);
+        state.statusMessage = ok ? `Replaced ${modal.currentType} with ${newType}` : `Could not replace with ${newType}`;
+        replaceModal.value = null;
+        replaceSearch.value = '';
+    };
+    if (!isReplaceCompatible(newType)) {
+        replaceModal.value = null;
+        requestConfirm(
+            'Incompatible Widget Replacement',
+            `Replacing "${modal.currentType}" with "${newType}" will reset widget-specific content fields. Responsive styles, classes, and block ID will be preserved.`,
+            'Replace Anyway',
+            apply,
+        );
+        return;
+    }
+    apply();
+}
 
 function requestConfirm(title: string, message: string, confirmLabel: string, onConfirm: () => void): void {
     confirmDialog.value = { title, message, confirmLabel, onConfirm };
@@ -867,7 +1121,13 @@ function onMessage(event: MessageEvent): void {
 
     const msg: CanvasBridgeMessage = event.data;
 
-    if (msg.type === 'ready' || msg.type === 'force-sync') {
+    if (msg.type === 'ready') {
+        if (!initialSyncDispatched) {
+            initialSyncDispatched = true;
+            isHydrating = false;
+            void syncCanvas(true);
+        }
+    } else if (msg.type === 'force-sync') {
         void syncCanvas(true);
     } else if (msg.type === 'protocol-error') {
         state.statusMessage = 'Canvas protocol error: ' + String(msg.payload.message ?? 'unsupported protocol');
@@ -885,9 +1145,81 @@ function onMessage(event: MessageEvent): void {
         store.deleteBlock(msg.payload.blockId);
     } else if (msg.type === 'duplicate-block' && typeof msg.payload.blockId === 'string') {
         store.duplicateBlock(msg.payload.blockId);
+    } else if (msg.type === 'toggle-hide-block' && typeof msg.payload.blockId === 'string') {
+        store.toggleHidden(msg.payload.blockId);
+    } else if (msg.type === 'resize-block' && typeof msg.payload.blockId === 'string') {
+        const updates: Record<string, string> = {};
+        if (typeof msg.payload.width === 'string' && msg.payload.width !== '') {
+            updates.width = msg.payload.width;
+        }
+        if (typeof msg.payload.height === 'string' && msg.payload.height !== '') {
+            updates.height = msg.payload.height;
+        }
+        if (Object.keys(updates).length > 0) {
+            store.updateStylesBatch(msg.payload.blockId, updates);
+        }
+    } else if (msg.type === 'update-styles-batch' && typeof msg.payload.blockId === 'string' && msg.payload.styles && typeof msg.payload.styles === 'object') {
+        const allowed = new Set([
+            'width', 'height', 'max_width', 'z_index',
+            'padding_top', 'padding_right', 'padding_bottom', 'padding_left',
+            'margin_top', 'margin_right', 'margin_bottom', 'margin_left',
+            'flex_direction', 'flex_wrap', 'justify_content', 'align_items', 'gap',
+            'grid_columns', 'grid_rows', 'grid_column', 'grid_row',
+        ]);
+        const filtered: Record<string, string> = {};
+        for (const [k, v] of Object.entries(msg.payload.styles as Record<string, unknown>)) {
+            if (allowed.has(k) && typeof v === 'string' && v.trim() !== '') {
+                filtered[k] = v.trim();
+            }
+        }
+        if (Object.keys(filtered).length > 0) {
+            store.updateStylesBatch(msg.payload.blockId, filtered);
+        }
+    } else if (msg.type === 'z-index-action' && typeof msg.payload.blockId === 'string') {
+        const act = String(msg.payload.action ?? '');
+        if (act === 'forward' || act === 'backward' || act === 'front' || act === 'back') {
+            store.adjustZIndex(msg.payload.blockId, act);
+        }
+    } else if (msg.type === 'convert-layout' && typeof msg.payload.blockId === 'string') {
+        const mode = String(msg.payload.mode ?? '');
+        if (mode === 'block' || mode === 'flex-row' || mode === 'flex-col' || mode === 'grid-2' || mode === 'grid-3') {
+            store.convertLayout(msg.payload.blockId, mode);
+        }
+    } else if (
+        msg.type === 'resize-columns' &&
+        typeof msg.payload.leftId === 'string' &&
+        typeof msg.payload.rightId === 'string' &&
+        typeof msg.payload.leftPct === 'number' &&
+        typeof msg.payload.rightPct === 'number'
+    ) {
+        store.resizeAdjacentColumns(
+            msg.payload.leftId,
+            msg.payload.rightId,
+            msg.payload.leftPct,
+            msg.payload.rightPct,
+        );
     } else if (msg.type === 'reorder-block' && typeof msg.payload.blockId === 'string') {
         store.moveBlock(msg.payload.blockId, Number(msg.payload.position ?? 0));
         previewOrderOnCanvas();
+    } else if (msg.type === 'drop-block' && typeof msg.payload.draggedId === 'string' && typeof msg.payload.targetId === 'string') {
+        const rawPos = String(msg.payload.position ?? 'before');
+        const pos = rawPos === 'after' || rawPos === 'inside' || rawPos === 'left' || rawPos === 'right' ? rawPos : 'before';
+        if (msg.payload.duplicate === true) {
+            store.duplicateBlock(msg.payload.draggedId);
+            const dup = store.selectedBlock();
+            if (dup) {
+                store.dropBlockWithTransform(dup.id, msg.payload.targetId, pos);
+            }
+        } else {
+            store.dropBlockWithTransform(msg.payload.draggedId, msg.payload.targetId, pos);
+        }
+    } else if (msg.type === 'replace-block' && typeof msg.payload.blockId === 'string') {
+        const targetId = msg.payload.blockId;
+        const current = findBlockById(state.document.blocks, targetId);
+        if (current && !state.readOnly) {
+            replaceSearch.value = '';
+            replaceModal.value = { blockId: targetId, currentType: current.type };
+        }
     } else if (msg.type === 'add-layout' && typeof msg.payload.type === 'string') {
         if (!state.readOnly) {
             store.addBlock(msg.payload.type);
@@ -1195,11 +1527,12 @@ onUnmounted(() => {
             <aside v-if="state.leftDrawerOpen" ref="sidebarRef" class="rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-900" style="padding: 1rem; min-height: 76vh;">
                 <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.75rem;">
                     <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                        {{ state.leftTab === 'widgets' ? 'Widgets' : state.leftTab === 'outline' ? `Outline (${state.document.blocks.length})` : 'Inspector' }}
+                        {{ state.leftTab === 'widgets' ? 'Widgets' : state.leftTab === 'outline' ? `Outline (${state.document.blocks.length})` : state.leftTab === 'components' ? `Components (${reusableComponents.length})` : 'Inspector' }}
                     </span>
                     <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
                         <button type="button" @click="state.leftTab = 'widgets'; state.inspectorOpen = false" :class="state.leftTab === 'widgets' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200'" class="min-h-[24px] whitespace-nowrap rounded px-2.5 py-1 text-[10px] font-semibold">Widgets</button>
                         <button type="button" @click="state.leftTab = 'outline'; state.inspectorOpen = false" :class="state.leftTab === 'outline' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200'" class="min-h-[24px] whitespace-nowrap rounded px-2.5 py-1 text-[10px] font-semibold">Outline</button>
+                        <button type="button" @click="openComponentsTab" :class="state.leftTab === 'components' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200'" class="min-h-[24px] whitespace-nowrap rounded px-2.5 py-1 text-[10px] font-semibold">Components</button>
                         <button type="button" @click="openInspector(rightPaneMode)" :class="state.leftTab === 'inspector' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200'" class="min-h-[24px] whitespace-nowrap rounded px-2.5 py-1 text-[10px] font-semibold">Inspector</button>
                     </div>
                 </div>
@@ -1226,12 +1559,22 @@ onUnmounted(() => {
                     <OutlineTree
                         :blocks="state.document.blocks"
                         :selected-id="state.selectedId"
+                        :selected-ids="state.selectedIds"
                         :read-only="state.readOnly"
                         :drag-id="outlineDragId"
                         :drag-over-id="outlineDragOverId"
                         :drag-over-mode="outlineDragOverMode"
-                        @select="(id) => { state.selectedId = id; openInspector('block'); }"
+                        @select="(id, ev) => { if (ev?.shiftKey) { store.selectRange(id, state.document.blocks.map((b) => b.id)); } else { store.toggleSelectBlock(id, Boolean(ev?.ctrlKey || ev?.metaKey)); } }"
+                        @duplicate="(id) => store.duplicateBlock(id)"
+                        @replace="(id) => { const b = findBlockById(state.document.blocks, id); if (b && !state.readOnly) { replaceSearch = ''; replaceModal = { blockId: id, currentType: b.type }; } }"
+                        @rename="(id, label) => store.updateField(id, '_label', label)"
                         @delete="(id) => store.deleteBlock(id)"
+                        @toggle-hidden="(id) => store.toggleHidden(id)"
+                        @group="(ids) => store.groupBlocks(ids)"
+                        @ungroup="(id) => store.ungroupBlock(id)"
+                        @batch-duplicate="(ids) => store.duplicateBlocks(ids)"
+                        @batch-delete="(ids) => store.deleteBlocks(ids)"
+                        @clear-selection="store.clearMultiSelection()"
                         @drag-start="onOutlineDragStart"
                         @drag-over="onOutlineDragOver"
                         @drop="onOutlineDrop"
@@ -1239,6 +1582,15 @@ onUnmounted(() => {
                         @drag-end="onOutlineDragEnd"
                     />
                 </div>
+                <ComponentLibraryPanel
+                    v-else-if="state.leftTab === 'components'"
+                    :components="reusableComponents"
+                    :loading="componentsLoading"
+                    :read-only="state.readOnly"
+                    @insert="insertReusableComponent"
+                    @delete="deleteReusableComponent"
+                    @refresh="loadReusableComponents"
+                />
                 <div v-else-if="state.leftTab === 'inspector'">
                 <div style="display: flex; align-items: center; justify-content: flex-end; margin-bottom: 0.75rem; padding-bottom: 0.6rem;" class="border-b border-gray-200 dark:border-gray-700">
                     <div style="display: flex; gap: 0.25rem;">
@@ -1267,15 +1619,24 @@ onUnmounted(() => {
                     :can-lock="state.bootstrap.permissions.canLock"
                     :media-upload-url="state.bootstrap.urls.media"
                     :csrf-token="csrfToken"
+                    :all-blocks="state.document.blocks"
                     @update:active-tab="state.inspectorTab = $event"
+                    @select-block="(id) => { state.selectedId = id; }"
                     @update:style-state="state.styleState = $event"
                     @update-field="(f, v) => store.updateField(selectedBlock!.id, f, v)"
                     @update-style="(p, v) => store.updateStyle(selectedBlock!.id, p, v)"
+                    @update-styles-batch="(entries) => store.updateStylesBatch(selectedBlock!.id, entries)"
+                    @apply-column-proportions="(ratios) => store.applyColumnProportions(selectedBlock!.id, ratios)"
+                    @reset-breakpoint="store.resetBreakpointStyles(selectedBlock!.id)"
+                    @replace="replaceSearch = ''; replaceModal = { blockId: selectedBlock!.id, currentType: selectedBlock!.type }"
+                    @save-as-component="openSaveComponentModal(selectedBlock!.id)"
                     @update-anchor="(v) => { selectedBlock!.anchor = v; store.pushHistory(); }"
                     @update-interaction="(k, v) => { selectedBlock!.data.interactions = { ...((selectedBlock!.data.interactions as any) ?? {}), [k]: v }; store.pushHistory(); }"
                     @toggle-lock="(k) => { selectedBlock!.locks = { ...(selectedBlock!.locks ?? {}), [k]: !selectedBlock!.locks?.[k] }; store.pushHistory(); }"
                     @attach-class="(slug) => { selectedBlock!.global_classes = Array.from(new Set([...(selectedBlock!.global_classes ?? []), slug])); store.pushHistory(); }"
                     @detach-class="(slug) => { selectedBlock!.global_classes = (selectedBlock!.global_classes ?? []).filter((s) => s !== slug); store.pushHistory(); }"
+                    @detach-instance="store.detachInstance(selectedBlock!.id)"
+                    @open-design-system="openDesignSystemModal"
                     @apply-raw-json="(d) => { selectedBlock!.data = d; store.pushHistory(); }"
                     @copy-block="store.copyBlock(selectedBlock.id) && (state.statusMessage = 'Block copied')"
                     @paste-block="store.pasteBlock(selectedBlock.id) && (state.statusMessage = 'Block pasted')"
@@ -1300,7 +1661,7 @@ onUnmounted(() => {
                 :scale-factor="scaleFactor"
                 :sidebar-height="sidebarHeight"
                 :dragging-type="draggingType"
-                @iframe-load="syncCanvas(true)"
+                @iframe-load="onCanvasIframeLoad"
                 @canvas-drop="handleCanvasDrop"
                 @container-resize="containerWidth = $event"
             />
@@ -1351,6 +1712,112 @@ onUnmounted(() => {
             </div>
         </div>
 
+        <!-- Replace Widget Modal -->
+        <div
+            v-if="replaceModal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Replace Widget"
+            tabindex="-1"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            @click.self="replaceModal = null"
+            @keydown.escape.prevent="replaceModal = null"
+        >
+            <div class="w-full max-w-md space-y-3 rounded-2xl border border-gray-200 bg-white p-5 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-bold text-gray-900 dark:text-white">Replace Widget ({{ replaceModal.currentType }})</h3>
+                    <button type="button" @click="replaceModal = null" class="text-xs text-gray-400 hover:text-gray-600">&times;</button>
+                </div>
+                <p class="text-[11px] text-gray-500 dark:text-gray-400">
+                    Preserves block ID, responsive styles, classes, and shared content fields.
+                </p>
+                <input
+                    v-model="replaceSearch"
+                    type="search"
+                    placeholder="Search widgets..."
+                    class="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-xs dark:border-gray-700 dark:bg-gray-800"
+                />
+                <div class="max-h-64 space-y-1 overflow-y-auto pr-1">
+                    <button
+                        v-for="w in filteredReplaceWidgets"
+                        :key="w.type"
+                        type="button"
+                        :data-replace-type="w.type"
+                        @click="confirmReplaceWidget(w.type)"
+                        class="flex w-full items-center justify-between rounded-lg border border-gray-200 px-2.5 py-2 text-left text-xs hover:border-indigo-400 hover:bg-indigo-50/50 dark:border-gray-700 dark:hover:bg-indigo-950/30"
+                    >
+                        <span class="min-w-0">
+                            <span class="block font-semibold text-gray-800 dark:text-gray-100">{{ w.label }}</span>
+                            <span class="block text-[10px] text-gray-400">{{ w.type }} &middot; {{ w.category }}</span>
+                        </span>
+                        <span
+                            class="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold"
+                            :class="isReplaceCompatible(w.type)
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300'
+                                : 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300'"
+                        >
+                            {{ isReplaceCompatible(w.type) ? 'Compatible' : 'New fields' }}
+                        </span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Save as Component Modal -->
+        <div
+            v-if="saveComponentModal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Save as Component"
+            tabindex="-1"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            @click.self="saveComponentModal = null"
+            @keydown.escape.prevent="saveComponentModal = null"
+        >
+            <div class="w-full max-w-md space-y-3 rounded-2xl border border-gray-200 bg-white p-5 shadow-xl dark:border-gray-700 dark:bg-gray-900">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-bold text-gray-900 dark:text-white">Save as Reusable Component</h3>
+                    <button type="button" @click="saveComponentModal = null" class="text-xs text-gray-400 hover:text-gray-600">&times;</button>
+                </div>
+                <p class="text-[11px] text-gray-500 dark:text-gray-400">
+                    Saves a clean snapshot of this <strong>{{ saveComponentModal.blockType }}</strong> block into your Component Library.
+                </p>
+                <div class="space-y-2">
+                    <div>
+                        <label class="mb-1 block text-[11px] font-semibold text-gray-700 dark:text-gray-300">Component Name</label>
+                        <input
+                            v-model="saveComponentModal.name"
+                            type="text"
+                            placeholder="e.g. Primary Pricing Section"
+                            class="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-xs dark:border-gray-700 dark:bg-gray-800"
+                        />
+                    </div>
+                    <div>
+                        <label class="mb-1 block text-[11px] font-semibold text-gray-700 dark:text-gray-300">Sync Mode</label>
+                        <select
+                            v-model="saveComponentModal.syncMode"
+                            class="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-xs dark:border-gray-700 dark:bg-gray-800"
+                        >
+                            <option value="linked">Linked Master (updates sync across pages)</option>
+                            <option value="copy">Independent Copy (detached on insert)</option>
+                        </select>
+                    </div>
+                    <p v-if="saveComponentModal.error" class="text-[11px] font-semibold text-red-600">{{ saveComponentModal.error }}</p>
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" @click="saveComponentModal = null" class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold dark:border-gray-700">Cancel</button>
+                    <button
+                        type="button"
+                        :disabled="saveComponentModal.saving"
+                        @click="submitSaveComponent()"
+                        class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                    >
+                        {{ saveComponentModal.saving ? 'Saving...' : 'Save Component' }}
+                    </button>
+                </div>
+            </div>
+        </div>
+
         <TemplateLibraryModal
             :open="libraryModalOpen"
             :templates="state.bootstrap?.templates ?? []"
@@ -1373,6 +1840,52 @@ onUnmounted(() => {
                 <div class="mt-4 flex justify-end gap-2">
                     <button type="button" @click="state.healthDrawerOpen = false" class="rounded border px-3 py-1 text-xs">Cancel</button>
                     <button type="button" @click="confirmPublish()" style="background: #4f46e5; color: #fff;" class="rounded px-3 py-1 text-xs font-semibold">Publish Now</button>
+                </div>
+            </div>
+        </div>
+        <!-- Global Design System Manager Modal -->
+        <div
+            v-if="designSystemModalOpen"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Global Design System Manager"
+            @keydown.escape.window="designSystemModalOpen = false"
+            @click.self="designSystemModalOpen = false"
+        >
+            <div class="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-700 dark:bg-gray-900">
+                <div class="flex items-center justify-between border-b border-gray-200 px-5 py-3.5 dark:border-gray-700">
+                    <div>
+                        <h3 class="text-sm font-bold text-gray-950 dark:text-white">Global Design System</h3>
+                        <p class="text-[11px] text-gray-500 dark:text-gray-400">Manage reusable CSS custom properties across all pages.</p>
+                    </div>
+                    <button
+                        type="button"
+                        @click="designSystemModalOpen = false"
+                        class="rounded-lg px-2.5 py-1 text-xs font-semibold text-gray-500 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+                    >
+                        Close
+                    </button>
+                </div>
+                <div class="flex-1 overflow-y-auto p-5">
+                    <DesignSystemPanel
+                        :tokens="designTokens"
+                        @update-tokens="(next) => { designTokens = next; designTokensDirty = true; designTokensMessage = ''; }"
+                    />
+                </div>
+                <div class="flex items-center justify-between gap-3 border-t border-gray-200 px-5 py-3 dark:border-gray-700">
+                    <span v-if="designTokensError" class="text-xs text-red-600 dark:text-red-400">{{ designTokensError }}</span>
+                    <span v-else-if="designTokensMessage" class="text-xs text-emerald-600 dark:text-emerald-400">{{ designTokensMessage }}</span>
+                    <span v-else-if="designTokensDirty" class="text-xs text-amber-600 dark:text-amber-400">Unsaved token changes</span>
+                    <span v-else class="text-xs text-gray-400">All tokens synced</span>
+                    <button
+                        type="button"
+                        :disabled="designTokensSaving || !designTokensDirty"
+                        @click="saveDesignTokens"
+                        class="rounded-lg bg-primary-600 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-primary-500 disabled:opacity-40"
+                    >
+                        {{ designTokensSaving ? 'Saving…' : 'Save Design Tokens' }}
+                    </button>
                 </div>
             </div>
         </div>
