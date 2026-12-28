@@ -1,5 +1,20 @@
 import { reactive } from 'vue';
-import { canDropBlock, transformSideBySide, type DropZone } from './dropResolver';
+import { canDropBlock, placeBlockInGridCell, transformSideBySide, type DropZone } from './dropResolver';
+import { reorderLayer, type LayerAction } from './layerEngine';
+import { isBlockLocked, setBlocksLockState } from './layerLockEngine';
+import { updateGroupInTree } from './groupingEngine';
+import { duplicateBlocksInTree, type DuplicateOptions } from './duplicationEngine';
+import {
+    createBlocksClipboard,
+    createStyleClipboard,
+    mergePastedStyles,
+    prepareBlocksForPaste,
+    type ClipboardPayload,
+    type PasteBlockMode,
+    type PasteStyleMode,
+} from './clipboardEngine';
+import { extractRotationFromTransform, mergeRotationIntoTransform } from './rotationEngine';
+import { computeGroupRotationUpdates, type GroupBlockRect } from './groupRotationEngine';
 import {
     duplicateBlockById,
     findBlockById,
@@ -96,6 +111,7 @@ export function createBuilderStore() {
     }
 
     function isLocked(block: BlockNode, key: 'move' | 'delete' | 'content_only'): boolean {
+        if (block.data?._locked) return true;
         if (canBypassLocks()) return false;
         return Boolean(block.locks?.[key]);
     }
@@ -631,6 +647,319 @@ export function createBuilderStore() {
         pushHistory();
     }
 
+    function setMultiSelection(ids: string[]): void {
+        const unique = Array.from(new Set(ids.filter((id) => Boolean(findBlockById(state.document.blocks, id)))));
+        state.selectedIds = unique;
+        state.selectedId = unique.length > 0 ? unique[unique.length - 1] : null;
+    }
+
+    function dropBlockInGridCell(draggedId: string, gridId: string, col: number, row: number): boolean {
+        if (state.readOnly) return false;
+        const nextBlocks = placeBlockInGridCell(state.document.blocks, draggedId, gridId, col, row, activeBreakpoint());
+        if (!nextBlocks) return false;
+        state.document.blocks = nextBlocks;
+        state.selectedId = draggedId;
+        state.selectedIds = [draggedId];
+        markFullSync();
+        pushHistory();
+        return true;
+    }
+
+    function alignBlocks(ids: string[], mode: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'): void {
+        if (state.readOnly || ids.length < 2) return;
+        const bp = activeBreakpoint();
+        const st = state.styleState;
+        const alignMap: Record<string, Record<string, string>> = {
+            left: { align_self: 'flex-start', margin_left: '0px', margin_right: 'auto' },
+            center: { align_self: 'center', margin_left: 'auto', margin_right: 'auto' },
+            right: { align_self: 'flex-end', margin_left: 'auto', margin_right: '0px' },
+            top: { align_self: 'flex-start' },
+            middle: { align_self: 'center' },
+            bottom: { align_self: 'flex-end' },
+        };
+        const patch = alignMap[mode];
+        if (!patch) return;
+        let changed = false;
+        for (const id of ids) {
+            const blk = findBlockById(state.document.blocks, id);
+            if (!blk || isLocked(blk, 'move')) continue;
+            const style = (blk.data?.style && typeof blk.data.style === 'object' ? { ...blk.data.style } : {}) as Record<string, any>;
+            const bpObj = style[bp] && typeof style[bp] === 'object' ? { ...style[bp] } : {};
+            const stObj = bpObj[st] && typeof bpObj[st] === 'object' ? { ...bpObj[st] } : {};
+            Object.assign(stObj, patch);
+            bpObj[st] = stObj;
+            style[bp] = bpObj;
+            blk.data = { ...(blk.data ?? {}), style };
+            changed = true;
+        }
+        if (changed) {
+            markFullSync();
+            pushHistory();
+        }
+    }
+
+    function distributeBlocks(ids: string[], axis: 'horizontal' | 'vertical', gapPx = 16): void {
+        if (state.readOnly || ids.length < 3) return;
+        const bp = activeBreakpoint();
+        const st = state.styleState;
+        let changed = false;
+        ids.forEach((id, idx) => {
+            if (idx === 0) return;
+            const blk = findBlockById(state.document.blocks, id);
+            if (!blk || isLocked(blk, 'move')) return;
+            const style = (blk.data?.style && typeof blk.data.style === 'object' ? { ...blk.data.style } : {}) as Record<string, any>;
+            const bpObj = style[bp] && typeof style[bp] === 'object' ? { ...style[bp] } : {};
+            const stObj = bpObj[st] && typeof bpObj[st] === 'object' ? { ...bpObj[st] } : {};
+            if (axis === 'horizontal') stObj.margin_left = `${Math.max(0, Math.round(gapPx))}px`;
+            else stObj.margin_top = `${Math.max(0, Math.round(gapPx))}px`;
+            bpObj[st] = stObj;
+            style[bp] = bpObj;
+            blk.data = { ...(blk.data ?? {}), style };
+            changed = true;
+        });
+        if (changed) {
+            markFullSync();
+            pushHistory();
+        }
+    }
+
+    function moveBlocksDelta(ids: string[], deltaX: number, deltaY: number): void {
+        if (state.readOnly || ids.length === 0 || (deltaX === 0 && deltaY === 0)) return;
+        const bp = activeBreakpoint();
+        const st = state.styleState;
+        let changed = false;
+        for (const id of ids) {
+            const blk = findBlockById(state.document.blocks, id);
+            if (!blk || isLocked(blk, 'move')) continue;
+            const style = (blk.data?.style && typeof blk.data.style === 'object' ? { ...blk.data.style } : {}) as Record<string, any>;
+            const bpObj = style[bp] && typeof style[bp] === 'object' ? { ...style[bp] } : {};
+            const stObj = bpObj[st] && typeof bpObj[st] === 'object' ? { ...bpObj[st] } : {};
+            if (!stObj.position || stObj.position === 'static') stObj.position = 'relative';
+            const curLeft = Number.parseFloat(String(stObj.left ?? '0')) || 0;
+            const curTop = Number.parseFloat(String(stObj.top ?? '0')) || 0;
+            stObj.left = `${Math.round(curLeft + deltaX)}px`;
+            stObj.top = `${Math.round(curTop + deltaY)}px`;
+            bpObj[st] = stObj;
+            style[bp] = bpObj;
+            blk.data = { ...(blk.data ?? {}), style };
+            changed = true;
+        }
+        if (changed) {
+            markFullSync();
+            pushHistory();
+        }
+    }
+
+    function rotateBlocks(ids: string[], angle: number): void {
+        if (state.readOnly || ids.length === 0 || !Number.isFinite(angle)) return;
+        const bp = activeBreakpoint();
+        const st = state.styleState;
+        let changed = false;
+        for (const id of ids) {
+            const blk = findBlockById(state.document.blocks, id);
+            if (!blk || isLocked(blk, 'move')) continue;
+            const style = (blk.data?.style && typeof blk.data.style === 'object' ? { ...blk.data.style } : {}) as Record<string, any>;
+            const bpObj = style[bp] && typeof style[bp] === 'object' ? { ...style[bp] } : {};
+            const stObj = bpObj[st] && typeof bpObj[st] === 'object' ? { ...bpObj[st] } : {};
+            const curRot = extractRotationFromTransform(typeof stObj.transform === 'string' ? stObj.transform : undefined);
+            const nextTr = mergeRotationIntoTransform(typeof stObj.transform === 'string' ? stObj.transform : undefined, curRot + angle);
+            if (nextTr) stObj.transform = nextTr;
+            else delete stObj.transform;
+            bpObj[st] = stObj;
+            style[bp] = bpObj;
+            blk.data = { ...(blk.data ?? {}), style };
+            changed = true;
+        }
+        if (changed) {
+            markFullSync();
+            pushHistory();
+        }
+    }
+
+    function rotateBlocksAroundCenter(
+        ids: string[],
+        angle: number,
+        center: { x: number; y: number },
+        rects?: readonly GroupBlockRect[],
+    ): void {
+        if (state.readOnly || ids.length === 0 || !Number.isFinite(angle) || angle === 0) return;
+        const bp = activeBreakpoint();
+        const st = state.styleState;
+        const rectMap = new Map((rects ?? []).map((r) => [r.id, r]));
+        const items: GroupBlockRect[] = [];
+        for (const id of ids) {
+            const blk = findBlockById(state.document.blocks, id);
+            if (!blk || isLocked(blk, 'move')) continue;
+            const stObj = ((blk.data?.style as Record<string, any> | undefined)?.[bp]?.[st] ?? {}) as Record<string, any>;
+            const curRot = extractRotationFromTransform(typeof stObj.transform === 'string' ? stObj.transform : undefined);
+            const r = rectMap.get(id);
+            items.push({
+                id,
+                left: r ? r.left : (Number.parseFloat(String(stObj.left ?? '0')) || 0),
+                top: r ? r.top : (Number.parseFloat(String(stObj.top ?? '0')) || 0),
+                width: r ? r.width : (Number.parseFloat(String(stObj.width ?? '100')) || 100),
+                height: r ? r.height : (Number.parseFloat(String(stObj.height ?? '40')) || 40),
+                rotation: curRot,
+            });
+        }
+        if (items.length === 0) return;
+        const updates = computeGroupRotationUpdates(items, angle, center);
+        let changed = false;
+        for (const u of updates) {
+            const blk = findBlockById(state.document.blocks, u.id);
+            if (!blk) continue;
+            const style = (blk.data?.style && typeof blk.data.style === 'object' ? { ...blk.data.style } : {}) as Record<string, any>;
+            const bpObj = style[bp] && typeof style[bp] === 'object' ? { ...style[bp] } : {};
+            const stObj = bpObj[st] && typeof bpObj[st] === 'object' ? { ...bpObj[st] } : {};
+            if (!stObj.position || stObj.position === 'static') stObj.position = 'relative';
+            const curLeft = Number.parseFloat(String(stObj.left ?? '0')) || 0;
+            const curTop = Number.parseFloat(String(stObj.top ?? '0')) || 0;
+            stObj.left = `${Math.round(curLeft + u.dx)}px`;
+            stObj.top = `${Math.round(curTop + u.dy)}px`;
+            const nextTr = mergeRotationIntoTransform(typeof stObj.transform === 'string' ? stObj.transform : undefined, u.nextRotation);
+            if (nextTr) stObj.transform = nextTr;
+            else delete stObj.transform;
+            bpObj[st] = stObj;
+            style[bp] = bpObj;
+            blk.data = { ...(blk.data ?? {}), style };
+            changed = true;
+        }
+        if (changed) {
+            markFullSync();
+            pushHistory();
+        }
+    }
+
+    function applyLayerOrder(id: string, action: LayerAction): boolean {
+        if (state.readOnly) return false;
+        const res = reorderLayer(state.document.blocks, id, action);
+        if (!res.changed) return false;
+        state.document.blocks = res.blocks;
+        markFullSync();
+        pushHistory();
+        return true;
+    }
+
+    const bringToFront = (id: string) => applyLayerOrder(id, 'front');
+    const bringForward = (id: string) => applyLayerOrder(id, 'forward');
+    const sendBackward = (id: string) => applyLayerOrder(id, 'backward');
+    const sendToBack = (id: string) => applyLayerOrder(id, 'back');
+
+    function lockBlocks(ids: string[], recursive = false): boolean {
+        if (state.readOnly || ids.length === 0) return false;
+        if (!setBlocksLockState(state.document.blocks, ids, true, recursive)) return false;
+        markFullSync();
+        pushHistory();
+        return true;
+    }
+
+    function unlockBlocks(ids: string[], recursive = false): boolean {
+        if (state.readOnly || ids.length === 0) return false;
+        if (!setBlocksLockState(state.document.blocks, ids, false, recursive)) return false;
+        markFullSync();
+        pushHistory();
+        return true;
+    }
+
+    const lockBlock = (id: string, recursive = false) => lockBlocks([id], recursive);
+    const unlockBlock = (id: string, recursive = false) => unlockBlocks([id], recursive);
+
+    function toggleLockBlocks(ids: string[], recursive = false): boolean {
+        if (state.readOnly || ids.length === 0) return false;
+        const allLocked = ids.every((id) => isBlockLocked(findBlockById(state.document.blocks, id)));
+        return allLocked ? unlockBlocks(ids, recursive) : lockBlocks(ids, recursive);
+    }
+
+    function updateGroup(groupId: string, changes: Record<string, any>): boolean {
+        if (state.readOnly || !groupId) return false;
+        const res = updateGroupInTree(state.document.blocks, groupId, changes);
+        if (!res.changed) return false;
+        state.document.blocks = res.blocks;
+        markFullSync();
+        pushHistory();
+        return true;
+    }
+
+    function duplicateBlocksWithOffset(ids: string[], offset?: { x: number; y: number }): string[] {
+        if (state.readOnly || ids.length === 0) return [];
+        const opts: DuplicateOptions = {
+            offsetX: offset?.x ?? 0,
+            offsetY: offset?.y ?? 0,
+            gridSize: 8,
+            breakpoint: activeBreakpoint(),
+            styleState: state.styleState,
+        };
+        const res = duplicateBlocksInTree(state.document.blocks, ids, makeUuid, opts);
+        if (!res.changed) return [];
+        state.document.blocks = res.blocks;
+        state.selectedIds = res.newIds;
+        state.selectedId = res.newIds[res.newIds.length - 1] ?? null;
+        markFullSync();
+        pushHistory();
+        return res.newIds;
+    }
+
+    const duplicateGroup = (groupId: string, offset?: { x: number; y: number }) =>
+        duplicateBlocksWithOffset([groupId], offset);
+
+    let internalBlocksClipboard: ClipboardPayload | null = null;
+    let internalStylesClipboard: ClipboardPayload | null = null;
+
+    function copyBlocks(ids: string[]): boolean {
+        const blocks = ids
+            .map((id) => findBlockById(state.document.blocks, id))
+            .filter((b): b is BlockNode => Boolean(b));
+        if (blocks.length === 0) return false;
+        internalBlocksClipboard = createBlocksClipboard(blocks);
+        if (blocks[0].data?.style && typeof blocks[0].data.style === 'object') {
+            internalStylesClipboard = createStyleClipboard(blocks[0].data.style as Record<string, any>, activeBreakpoint());
+        }
+        return true;
+    }
+
+    function pasteBlocks(mode: PasteBlockMode = 'full', targetContainerId?: string | null): string[] {
+        if (state.readOnly || !internalBlocksClipboard) return [];
+        const prepared = prepareBlocksForPaste(internalBlocksClipboard, makeUuid, mode);
+        if (prepared.length === 0) return [];
+        const target = targetContainerId ? findBlockById(state.document.blocks, targetContainerId) : null;
+        if (target && Array.isArray(target.data?.blocks)) {
+            target.data.blocks.push(...prepared);
+        } else {
+            state.document.blocks.push(...prepared);
+        }
+        const newIds = prepared.map((b) => b.id);
+        state.selectedIds = newIds;
+        state.selectedId = newIds[newIds.length - 1] ?? null;
+        markFullSync();
+        pushHistory();
+        return newIds;
+    }
+
+    function pasteStyleMode(targetIds: string[], mode: PasteStyleMode = 'all'): boolean {
+        if (state.readOnly || !internalStylesClipboard?.style || targetIds.length === 0) return false;
+        const targetBp = activeBreakpoint();
+        const sourceBp = internalStylesClipboard.sourceBreakpoint ?? 'base';
+        let changed = false;
+        for (const id of targetIds) {
+            const blk = findBlockById(state.document.blocks, id);
+            if (!blk || isLocked(blk, 'move')) continue;
+            const merged = mergePastedStyles(
+                blk.data?.style as Record<string, any> | undefined,
+                internalStylesClipboard.style,
+                mode,
+                targetBp,
+                sourceBp,
+            );
+            blk.data = { ...(blk.data ?? {}), style: merged };
+            changed = true;
+        }
+        if (changed) {
+            markFullSync();
+            pushHistory();
+        }
+        return changed;
+    }
+
     return {
         state,
         activeBreakpoint,
@@ -644,16 +973,35 @@ export function createBuilderStore() {
         toggleSelectBlock,
         selectRange,
         clearMultiSelection,
+        setMultiSelection,
+        moveBlocksDelta,
+        rotateBlocks,
+        rotateBlocksAroundCenter,
+        bringToFront,
+        bringForward,
+        sendBackward,
+        sendToBack,
+        lockBlock,
+        unlockBlock,
+        lockBlocks,
+        unlockBlocks,
+        toggleLockBlocks,
+        alignBlocks,
+        distributeBlocks,
         groupBlocks,
         ungroupBlock,
+        updateGroup,
         deleteBlocks,
         duplicateBlocks,
+        duplicateBlocksWithOffset,
+        duplicateGroup,
         detachInstance,
         toggleHidden,
         duplicateBlock,
         moveBlock,
         moveBlockRelative,
         dropBlockWithTransform,
+        dropBlockInGridCell,
         replaceBlock,
         updateField,
         updateStyle,
@@ -665,6 +1013,9 @@ export function createBuilderStore() {
         convertLayout,
         copyBlock,
         pasteBlock,
+        copyBlocks,
+        pasteBlocks,
+        pasteStyleMode,
         copyStyle,
         pasteStyle,
         undo,

@@ -115,3 +115,70 @@ export function transformSideBySide(
     targetLoc.list.splice(targetLoc.index, 1, rowContainer);
     return cloned;
 }
+
+export interface GridCellTarget {
+    col: number;
+    row: number;
+}
+
+/**
+ * Resolve 1-indexed CSS Grid (col, row) coordinates from pointer position inside a grid rect.
+ */
+export function resolveGridCellFromPoint(
+    clientX: number,
+    clientY: number,
+    rect: { left: number; top: number; width: number; height: number },
+    colCount: number,
+    rowCount = 1,
+): GridCellTarget {
+    const cols = Math.max(1, Math.min(6, Math.round(colCount)));
+    const rows = Math.max(1, Math.min(12, Math.round(rowCount)));
+    const relX = Math.max(0, Math.min(0.9999, (clientX - rect.left) / Math.max(1, rect.width)));
+    const relY = Math.max(0, Math.min(0.9999, (clientY - rect.top) / Math.max(1, rect.height)));
+    return {
+        col: Math.floor(relX * cols) + 1,
+        row: Math.floor(relY * rows) + 1,
+    };
+}
+
+/**
+ * Atomically move a block into a Grid container at explicit (col, row) placement,
+ * preserving its UUID, content, styles, and component links.
+ */
+export function placeBlockInGridCell(
+    blocks: BlockNode[],
+    draggedId: string,
+    gridId: string,
+    col: number,
+    row: number,
+    bp: 'base' | 'tablet' | 'mobile' = 'base',
+    st: 'normal' | 'hover' | 'focus' | 'focus-visible' | 'active' = 'normal',
+): BlockNode[] | null {
+    const check = canDropBlock(blocks, draggedId, gridId, 'inside');
+    if (!check.allowed) return null;
+
+    const cloned: BlockNode[] = JSON.parse(JSON.stringify(blocks));
+    const draggedNode = findBlockById(cloned, draggedId);
+    if (!draggedNode) return null;
+    const movedCopy: BlockNode = JSON.parse(JSON.stringify(draggedNode));
+
+    if (!removeBlockById(cloned, draggedId)) return null;
+
+    const gridNode = findBlockById(cloned, gridId);
+    if (!gridNode) return null;
+
+    const style = (movedCopy.data?.style && typeof movedCopy.data.style === 'object' ? { ...movedCopy.data.style } : {}) as Record<string, any>;
+    const bpObj = style[bp] && typeof style[bp] === 'object' ? { ...style[bp] } : {};
+    const stObj = bpObj[st] && typeof bpObj[st] === 'object' ? { ...bpObj[st] } : {};
+    stObj.grid_column = String(Math.max(1, Math.min(6, Math.round(col))));
+    stObj.grid_row = String(Math.max(1, Math.min(12, Math.round(row))));
+    bpObj[st] = stObj;
+    style[bp] = bpObj;
+    movedCopy.data = { ...(movedCopy.data ?? {}), style };
+
+    if (!Array.isArray(gridNode.data.blocks)) {
+        gridNode.data.blocks = [];
+    }
+    (gridNode.data.blocks as BlockNode[]).push(movedCopy);
+    return cloned;
+}
