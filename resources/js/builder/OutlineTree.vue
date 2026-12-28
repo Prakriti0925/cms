@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { getChildLists, isContainerBlock } from './tree';
+import { isBlockLocked } from './layerLockEngine';
 import type { BlockNode } from './types';
 
 defineOptions({ name: 'OutlineTree' });
@@ -34,10 +35,15 @@ const emit = defineEmits<{
     (e: 'delete', blockId: string): void;
     (e: 'replace', blockId: string): void;
     (e: 'toggleHidden', blockId: string): void;
+    (e: 'toggleLock', blockId: string, recursive?: boolean): void;
+    (e: 'batchLock', ids: string[]): void;
+    (e: 'batchUnlock', ids: string[]): void;
     (e: 'group', ids: string[]): void;
     (e: 'ungroup', blockId: string): void;
     (e: 'batchDuplicate', ids: string[]): void;
     (e: 'batchDelete', ids: string[]): void;
+    (e: 'batchAlign', ids: string[], alignment: 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'): void;
+    (e: 'batchDistribute', ids: string[], axis: 'horizontal' | 'vertical'): void;
     (e: 'clearSelection'): void;
     (e: 'dragStart', event: DragEvent, blockId: string): void;
     (e: 'dragOver', blockId: string, mode: 'before' | 'inside'): void;
@@ -48,6 +54,7 @@ const emit = defineEmits<{
 
 const collapsed = reactive<Record<string, boolean>>({});
 const localSearch = ref('');
+const lockFilter = ref<'all' | 'locked' | 'unlocked'>('all');
 const renamingId = ref<string | null>(null);
 const renameDraft = ref('');
 const ctxMenu = ref<{ id: string; x: number; y: number } | null>(null);
@@ -161,24 +168,51 @@ function computeDropMode(event: DragEvent, blk: BlockNode): 'before' | 'inside' 
             aria-label="Search navigator layers"
             class="mb-1 w-full rounded-lg border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800"
         />
+        <div v-if="depth === 0" class="mb-1 flex gap-1" data-layer-lock-filter="true">
+            <button
+                v-for="f in (['all', 'locked', 'unlocked'] as const)"
+                :key="f"
+                type="button"
+                :data-lock-filter="f"
+                @click="lockFilter = f"
+                :class="lockFilter === f ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'"
+                class="flex-1 rounded py-0.5 text-[9px] font-semibold capitalize"
+            >
+                {{ f }}
+            </button>
+        </div>
 
         <!-- Multi-Selection Batch Action Toolbar -->
         <div
             v-if="depth === 0 && !readOnly && selectedIds.length > 1"
+            role="toolbar"
+            aria-label="Multi-selection alignment and distribution"
             class="mb-1 flex flex-wrap items-center justify-between gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[10px] dark:border-indigo-800 dark:bg-indigo-950/40"
         >
-            <span class="font-semibold text-indigo-700 dark:text-indigo-300">{{ selectedIds.length }} selected</span>
-            <div class="flex items-center gap-1">
-                <button type="button" @click="emit('group', selectedIds)" class="rounded bg-indigo-600 px-1.5 py-0.5 font-semibold text-white">Group</button>
-                <button type="button" @click="emit('batchDuplicate', selectedIds)" class="rounded border border-indigo-300 px-1.5 py-0.5 font-medium text-indigo-700 dark:text-indigo-200">Dup</button>
-                <button type="button" @click="emit('batchDelete', selectedIds)" class="rounded border border-red-300 px-1.5 py-0.5 font-medium text-red-600">Del</button>
-                <button type="button" @click="emit('clearSelection')" class="px-1 text-gray-400 hover:text-gray-700" title="Clear multi-selection">&times;</button>
+            <span class="font-semibold text-indigo-700 dark:text-indigo-300" aria-live="polite">{{ selectedIds.length }} selected</span>
+            <div class="flex flex-wrap items-center gap-1">
+                <button type="button" @click="emit('group', selectedIds)" aria-label="Group selected blocks" class="rounded bg-indigo-600 px-1.5 py-0.5 font-semibold text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">Group</button>
+                <span class="mx-0.5 h-3 w-px bg-indigo-200 dark:bg-indigo-700" aria-hidden="true"></span>
+                <button type="button" data-batch-align="left" @click="emit('batchAlign', selectedIds, 'left')" title="Align Left" aria-label="Align Left" class="rounded border border-indigo-300 px-1 py-0.5 font-semibold text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-indigo-200">L</button>
+                <button type="button" data-batch-align="center" @click="emit('batchAlign', selectedIds, 'center')" title="Align Center" aria-label="Align Center" class="rounded border border-indigo-300 px-1 py-0.5 font-semibold text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-indigo-200">C</button>
+                <button type="button" data-batch-align="right" @click="emit('batchAlign', selectedIds, 'right')" title="Align Right" aria-label="Align Right" class="rounded border border-indigo-300 px-1 py-0.5 font-semibold text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-indigo-200">R</button>
+                <button type="button" data-batch-align="top" @click="emit('batchAlign', selectedIds, 'top')" title="Align Top" aria-label="Align Top" class="rounded border border-indigo-300 px-1 py-0.5 font-semibold text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-indigo-200">T</button>
+                <button type="button" data-batch-align="middle" @click="emit('batchAlign', selectedIds, 'middle')" title="Align Middle" aria-label="Align Middle" class="rounded border border-indigo-300 px-1 py-0.5 font-semibold text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-indigo-200">M</button>
+                <button type="button" data-batch-align="bottom" @click="emit('batchAlign', selectedIds, 'bottom')" title="Align Bottom" aria-label="Align Bottom" class="rounded border border-indigo-300 px-1 py-0.5 font-semibold text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-indigo-200">B</button>
+                <span class="mx-0.5 h-3 w-px bg-indigo-200 dark:bg-indigo-700" aria-hidden="true"></span>
+                <button type="button" data-batch-dist="horizontal" @click="emit('batchDistribute', selectedIds, 'horizontal')" title="Distribute Horizontally" aria-label="Distribute Horizontally" class="rounded border border-indigo-300 px-1 py-0.5 font-semibold text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-indigo-200">↔</button>
+                <button type="button" data-batch-dist="vertical" @click="emit('batchDistribute', selectedIds, 'vertical')" title="Distribute Vertically" aria-label="Distribute Vertically" class="rounded border border-indigo-300 px-1 py-0.5 font-semibold text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-indigo-200">↕</button>
+                <button type="button" data-batch-lock="true" @click="emit('batchLock', selectedIds)" title="Lock selected blocks" aria-label="Lock selected blocks" class="rounded border border-amber-300 px-1.5 py-0.5 font-medium text-amber-700 focus:outline-none focus:ring-2 focus:ring-amber-500 dark:text-amber-200">🔒</button>
+                <button type="button" data-batch-unlock="true" @click="emit('batchUnlock', selectedIds)" title="Unlock selected blocks" aria-label="Unlock selected blocks" class="rounded border border-emerald-300 px-1.5 py-0.5 font-medium text-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:text-emerald-200">🔓</button>
+                <button type="button" @click="emit('batchDuplicate', selectedIds)" aria-label="Duplicate selected blocks" class="rounded border border-indigo-300 px-1.5 py-0.5 font-medium text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-indigo-200">Dup</button>
+                <button type="button" @click="emit('batchDelete', selectedIds)" aria-label="Delete selected blocks" class="rounded border border-red-300 px-1.5 py-0.5 font-medium text-red-600 focus:outline-none focus:ring-2 focus:ring-red-500">Del</button>
+                <button type="button" @click="emit('clearSelection')" class="px-1 text-gray-400 hover:text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500" title="Clear multi-selection" aria-label="Clear multi-selection">&times;</button>
             </div>
         </div>
 
-        <div v-for="blk in visibleBlocks" :key="blk.id">
+        <div v-for="blk in visibleBlocks.filter((b) => lockFilter === 'all' || (lockFilter === 'locked' ? isBlockLocked(b) : !isBlockLocked(b)))" :key="blk.id">
             <div
-                :draggable="!readOnly && renamingId !== blk.id"
+                :draggable="!readOnly && !isBlockLocked(blk) && renamingId !== blk.id"
                 @dragstart.stop="emit('dragStart', $event, blk.id)"
                 @dragover.prevent.stop="emit('dragOver', blk.id, computeDropMode($event, blk))"
                 @drop.prevent.stop="emit('drop', blk.id, computeDropMode($event, blk))"
@@ -218,6 +252,20 @@ function computeDropMode(event: DragEvent, blk: BlockNode): 'before' | 'inside' 
                     {{ collapsed[blk.id] && !activeQuery ? '▸' : '▾' }}
                 </button>
                 <span style="cursor: grab; flex-shrink: 0; user-select: none; opacity: 0.7;" title="Drag to reorder or nest">{{ iconFor(blk.type) }}</span>
+                <button
+                    v-if="!readOnly"
+                    type="button"
+                    draggable="false"
+                    data-layer-lock-btn="true"
+                    :data-locked="isBlockLocked(blk) ? 'true' : 'false'"
+                    :title="isBlockLocked(blk) ? 'Unlock layer (Ctrl+Shift+L)' : 'Lock layer (Shift+Click for recursive)'"
+                    :aria-label="isBlockLocked(blk) ? 'Unlock layer' : 'Lock layer'"
+                    @click.stop="emit('toggleLock', blk.id, $event.shiftKey)"
+                    style="flex-shrink: 0; font-size: 10px; line-height: 1; padding: 1px 2px;"
+                    :class="isBlockLocked(blk) ? 'text-amber-500' : 'opacity-40 hover:opacity-100'"
+                >
+                    {{ isBlockLocked(blk) ? '🔒' : '🔓' }}
+                </button>
 
                 <input
                     v-if="renamingId === blk.id"
@@ -252,6 +300,8 @@ function computeDropMode(event: DragEvent, blk: BlockNode): 'before' | 'inside' 
                     type="button"
                     draggable="false"
                     :disabled="readOnly"
+                    data-layer-eye-btn="true"
+                    :data-hidden="blk.data?._hidden ? 'true' : 'false'"
                     @dragstart.stop.prevent
                     @click.stop="emit('toggleHidden', blk.id)"
                     class="px-0.5 text-[10px] opacity-70 hover:opacity-100 disabled:opacity-30"
@@ -297,6 +347,7 @@ function computeDropMode(event: DragEvent, blk: BlockNode): 'before' | 'inside' 
                 @rename="(id, label) => emit('rename', id, label)"
                 @delete="emit('delete', $event)"
                 @toggle-hidden="emit('toggleHidden', $event)"
+                @toggle-lock="(id, rec) => emit('toggleLock', id, rec)"
                 @ungroup="emit('ungroup', $event)"
                 @drag-start="(ev, id) => emit('dragStart', ev, id)"
                 @drag-over="(id, mode) => emit('dragOver', id, mode)"

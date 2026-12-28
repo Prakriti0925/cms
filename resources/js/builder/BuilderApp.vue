@@ -12,6 +12,7 @@ import TemplateLibraryModal from './TemplateLibraryModal.vue';
 import WidgetLibrary from './WidgetLibrary.vue';
 import type { ProTemplateDefinition } from './types';
 import { createBuilderStore } from './store';
+import { computeEqualDistributionGaps, type BlockGeometry } from './geometryEngine';
 import { findBlockById, findBlockLocation } from './tree';
 import {
     BRIDGE_CHANNEL,
@@ -849,6 +850,26 @@ function confirmReplaceWidget(newType: string): void {
     apply();
 }
 
+function handleBatchDistribute(ids: string[], axis: 'horizontal' | 'vertical'): void {
+    const doc = canvasFrame.value?.contentDocument;
+    if (doc && ids.length >= 2) {
+        const items: BlockGeometry[] = [];
+        for (const id of ids) {
+            const el = doc.querySelector(`[data-cms-block-id="${CSS.escape(id)}"]`);
+            if (el) {
+                const r = el.getBoundingClientRect();
+                items.push({ id, left: r.left, top: r.top, width: r.width, height: r.height });
+            }
+        }
+        if (items.length >= 2) {
+            const plan = computeEqualDistributionGaps(items, axis, 16);
+            store.distributeBlocks(plan.orderedIds, axis, `${plan.gapPx}px`);
+            return;
+        }
+    }
+    store.distributeBlocks(ids, axis, '24px');
+}
+
 function requestConfirm(title: string, message: string, confirmLabel: string, onConfirm: () => void): void {
     confirmDialog.value = { title, message, confirmLabel, onConfirm };
 }
@@ -1161,6 +1182,8 @@ function onMessage(event: MessageEvent): void {
     } else if (msg.type === 'update-styles-batch' && typeof msg.payload.blockId === 'string' && msg.payload.styles && typeof msg.payload.styles === 'object') {
         const allowed = new Set([
             'width', 'height', 'max_width', 'z_index',
+            'position', 'top', 'right', 'bottom', 'left',
+            'transform', 'transform_origin',
             'padding_top', 'padding_right', 'padding_bottom', 'padding_left',
             'margin_top', 'margin_right', 'margin_bottom', 'margin_left',
             'flex_direction', 'flex_wrap', 'justify_content', 'align_items', 'gap',
@@ -1168,7 +1191,7 @@ function onMessage(event: MessageEvent): void {
         ]);
         const filtered: Record<string, string> = {};
         for (const [k, v] of Object.entries(msg.payload.styles as Record<string, unknown>)) {
-            if (allowed.has(k) && typeof v === 'string' && v.trim() !== '') {
+            if (allowed.has(k) && typeof v === 'string' && (v.trim() !== '' || k === 'transform' || k === 'transform_origin')) {
                 filtered[k] = v.trim();
             }
         }
@@ -1179,6 +1202,48 @@ function onMessage(event: MessageEvent): void {
         const act = String(msg.payload.action ?? '');
         if (act === 'forward' || act === 'backward' || act === 'front' || act === 'back') {
             store.adjustZIndex(msg.payload.blockId, act);
+        }
+    } else if (msg.type === 'layer-order' && typeof msg.payload.blockId === 'string') {
+        const act = String(msg.payload.action ?? '');
+        if (act === 'front') store.bringToFront(msg.payload.blockId);
+        else if (act === 'forward') store.bringForward(msg.payload.blockId);
+        else if (act === 'backward') store.sendBackward(msg.payload.blockId);
+        else if (act === 'back') store.sendToBack(msg.payload.blockId);
+    } else if (msg.type === 'marquee-select' && Array.isArray(msg.payload.ids)) {
+        const ids = (msg.payload.ids as unknown[]).filter((x): x is string => typeof x === 'string');
+        const mode = String(msg.payload.mode ?? 'replace');
+        if (mode === 'add') {
+            store.setMultiSelection([...state.selectedIds, ...ids]);
+        } else if (mode === 'toggle') {
+            const set = new Set(state.selectedIds);
+            for (const id of ids) {
+                if (set.has(id)) set.delete(id);
+                else set.add(id);
+            }
+            store.setMultiSelection(Array.from(set));
+        } else {
+            store.setMultiSelection(ids);
+        }
+    } else if (msg.type === 'move-blocks-delta' && Array.isArray(msg.payload.ids)) {
+        const ids = (msg.payload.ids as unknown[]).filter((x): x is string => typeof x === 'string');
+        const dx = Number(msg.payload.deltaX ?? 0);
+        const dy = Number(msg.payload.deltaY ?? 0);
+        if (Number.isFinite(dx) && Number.isFinite(dy)) {
+            store.moveBlocksDelta(ids, dx, dy);
+        }
+    } else if (msg.type === 'rotate-blocks-group' && Array.isArray(msg.payload.ids)) {
+        const ids = (msg.payload.ids as unknown[]).filter((x): x is string => typeof x === 'string');
+        const angle = Number(msg.payload.angle ?? 0);
+        const center = msg.payload.center && typeof msg.payload.center === 'object'
+            ? { x: Number((msg.payload.center as any).x ?? 0), y: Number((msg.payload.center as any).y ?? 0) }
+            : null;
+        const rects = Array.isArray(msg.payload.rects) ? msg.payload.rects : undefined;
+        if (ids.length > 0 && Number.isFinite(angle) && angle !== 0) {
+            if (center) {
+                store.rotateBlocksAroundCenter(ids, angle, center, rects);
+            } else {
+                store.rotateBlocks(ids, angle);
+            }
         }
     } else if (msg.type === 'convert-layout' && typeof msg.payload.blockId === 'string') {
         const mode = String(msg.payload.mode ?? '');
@@ -1203,15 +1268,19 @@ function onMessage(event: MessageEvent): void {
         previewOrderOnCanvas();
     } else if (msg.type === 'drop-block' && typeof msg.payload.draggedId === 'string' && typeof msg.payload.targetId === 'string') {
         const rawPos = String(msg.payload.position ?? 'before');
-        const pos = rawPos === 'after' || rawPos === 'inside' || rawPos === 'left' || rawPos === 'right' ? rawPos : 'before';
-        if (msg.payload.duplicate === true) {
-            store.duplicateBlock(msg.payload.draggedId);
-            const dup = store.selectedBlock();
-            if (dup) {
-                store.dropBlockWithTransform(dup.id, msg.payload.targetId, pos);
-            }
+        if (rawPos === 'grid-cell' && typeof msg.payload.col === 'number' && typeof msg.payload.row === 'number') {
+            store.dropBlockInGridCell(msg.payload.draggedId, msg.payload.targetId, msg.payload.col, msg.payload.row);
         } else {
-            store.dropBlockWithTransform(msg.payload.draggedId, msg.payload.targetId, pos);
+            const pos = rawPos === 'after' || rawPos === 'inside' || rawPos === 'left' || rawPos === 'right' ? rawPos : 'before';
+            if (msg.payload.duplicate === true) {
+                store.duplicateBlock(msg.payload.draggedId);
+                const dup = store.selectedBlock();
+                if (dup) {
+                    store.dropBlockWithTransform(dup.id, msg.payload.targetId, pos);
+                }
+            } else {
+                store.dropBlockWithTransform(msg.payload.draggedId, msg.payload.targetId, pos);
+            }
         }
     } else if (msg.type === 'replace-block' && typeof msg.payload.blockId === 'string') {
         const targetId = msg.payload.blockId;
@@ -1365,6 +1434,48 @@ function handleGlobalKeyDown(event: KeyboardEvent): void {
     } else if ((mod && key === 'z' && event.shiftKey) || (mod && key === 'y')) {
         event.preventDefault();
         store.redo();
+    } else if (mod && event.shiftKey && key === 'l') {
+        const ids = state.selectedIds.length > 0 ? state.selectedIds : (state.selectedId ? [state.selectedId] : []);
+        if (ids.length > 0) {
+            event.preventDefault();
+            store.toggleLockBlocks(ids, false);
+        }
+    } else if (mod && !event.shiftKey && key === 'g' && state.selectedIds.length >= 2) {
+        event.preventDefault();
+        store.groupBlocks(state.selectedIds);
+    } else if (mod && event.shiftKey && key === 'g' && state.selectedId) {
+        event.preventDefault();
+        store.ungroupBlock(state.selectedId);
+    } else if (mod && key === 'd') {
+        const ids = state.selectedIds.length > 0 ? state.selectedIds : (state.selectedId ? [state.selectedId] : []);
+        if (ids.length > 0) {
+            event.preventDefault();
+            store.duplicateBlocksWithOffset(ids, event.shiftKey ? { x: 20, y: 20 } : undefined);
+        }
+    } else if (mod && event.shiftKey && key === 'v') {
+        const ids = state.selectedIds.length > 0 ? state.selectedIds : (state.selectedId ? [state.selectedId] : []);
+        if (ids.length > 0) {
+            event.preventDefault();
+            store.pasteStyleMode(ids, 'all');
+        }
+    } else if (mod && event.altKey && key === 'v') {
+        event.preventDefault();
+        store.pasteBlocks('structure', state.selectedId);
+    } else if (mod && key === 'd') {
+        const ids = state.selectedIds.length > 0 ? state.selectedIds : (state.selectedId ? [state.selectedId] : []);
+        if (ids.length > 0) {
+            event.preventDefault();
+            store.duplicateBlocksWithOffset(ids, event.shiftKey ? { x: 20, y: 20 } : undefined);
+        }
+    } else if (mod && event.shiftKey && key === 'v') {
+        const ids = state.selectedIds.length > 0 ? state.selectedIds : (state.selectedId ? [state.selectedId] : []);
+        if (ids.length > 0) {
+            event.preventDefault();
+            store.pasteStyleMode(ids, 'all');
+        }
+    } else if (mod && event.altKey && key === 'v') {
+        event.preventDefault();
+        store.pasteBlocks('structure', state.selectedId);
     } else if (mod && key === 'c' && state.selectedId) {
         event.preventDefault();
         if (store.copyBlock(state.selectedId)) {
@@ -1570,10 +1681,15 @@ onUnmounted(() => {
                         @rename="(id, label) => store.updateField(id, '_label', label)"
                         @delete="(id) => store.deleteBlock(id)"
                         @toggle-hidden="(id) => store.toggleHidden(id)"
+                        @toggle-lock="(id, recursive) => store.toggleLockBlocks([id], Boolean(recursive))"
+                        @batch-lock="(ids) => store.lockBlocks(ids, true)"
+                        @batch-unlock="(ids) => store.unlockBlocks(ids, true)"
                         @group="(ids) => store.groupBlocks(ids)"
                         @ungroup="(id) => store.ungroupBlock(id)"
                         @batch-duplicate="(ids) => store.duplicateBlocks(ids)"
                         @batch-delete="(ids) => store.deleteBlocks(ids)"
+                        @batch-align="(ids, align) => store.alignBlocks(ids, align)"
+                        @batch-distribute="handleBatchDistribute"
                         @clear-selection="store.clearMultiSelection()"
                         @drag-start="onOutlineDragStart"
                         @drag-over="onOutlineDragOver"

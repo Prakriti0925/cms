@@ -3,6 +3,12 @@ import { computed, ref } from 'vue';
 import type { BlockNode, Breakpoint, StyleState } from './types';
 import { resolveStyleValue } from './responsiveStyle';
 import { analyzeBlockLayout, analyzePageLayout } from './layoutDiagnostics';
+import { adjustRepeatTrackCount } from './gridHelpers';
+import {
+    extractRotationFromTransform,
+    mergeRotationIntoTransform,
+    TRANSFORM_ORIGIN_PRESETS,
+} from './rotationEngine';
 
 const props = defineProps<{
     styleObj: Record<string, any>;
@@ -27,11 +33,21 @@ const openSections = ref({
     structure: true,
     spacing: true,
     positioning: false,
+    rotation: true,
     container: false,
     diagnostics: true,
 });
 
 const activePosition = computed(() => res('position').value || 'static');
+const activeRotation = computed(() => extractRotationFromTransform(res('transform').value));
+const activeTransformOrigin = computed(() => res('transform_origin').value || 'center');
+const rotationPresets = [0, 15, 30, 45, 90, 180, 270] as const;
+
+function setRotation(deg: number): void {
+    if (props.readOnly || !Number.isFinite(deg)) return;
+    const nextTransform = mergeRotationIntoTransform(res('transform').value, deg);
+    emit('updateStyle', 'transform', nextTransform);
+}
 
 const diagnostics = computed(() => analyzeBlockLayout(props.styleObj, props.breakpoint, props.styleState));
 const pageDiagnostics = computed(() => (props.allBlocks ? analyzePageLayout(props.allBlocks, props.breakpoint, props.styleState) : []));
@@ -102,11 +118,12 @@ function setDisplay(val: string): void {
 
 function adjustGridCols(delta: number): void {
     if (props.readOnly) return;
-    const cur = res('grid_columns').value;
-    const match = cur.match(/repeat\((\d+)/);
-    const count = match ? Number(match[1]) : 2;
-    const next = Math.max(1, Math.min(6, count + delta));
-    emit('updateStyle', 'grid_columns', `repeat(${next}, minmax(0, 1fr))`);
+    emit('updateStyle', 'grid_columns', adjustRepeatTrackCount(res('grid_columns').value, delta, 1, 6, 'minmax(0, 1fr)'));
+}
+
+function adjustGridRows(delta: number): void {
+    if (props.readOnly) return;
+    emit('updateStyle', 'grid_rows', adjustRepeatTrackCount(res('grid_rows').value, delta, 1, 12, 'auto'));
 }
 
 function badgeText(prop: string): string {
@@ -309,6 +326,31 @@ function canReset(prop: string): boolean {
                         @change="emit('updateStyle', 'grid_columns', ($event.target as HTMLInputElement).value)"
                         class="w-full rounded border border-gray-300 px-2 py-1 font-mono text-[10px] dark:border-gray-700 dark:bg-gray-800"
                     />
+                    <div class="flex items-center justify-between pt-1">
+                        <span class="text-[10px] text-gray-500">Rows {{ badgeText('grid_rows') }}</span>
+                        <div class="flex items-center gap-1">
+                            <button type="button" :disabled="readOnly" data-grid-rows-dec="true" @click="adjustGridRows(-1)" class="rounded border border-gray-300 px-1.5 py-0.5 text-[10px] font-bold dark:border-gray-600">-</button>
+                            <button type="button" :disabled="readOnly" data-grid-rows-inc="true" @click="adjustGridRows(1)" class="rounded border border-gray-300 px-1.5 py-0.5 text-[10px] font-bold dark:border-gray-600">+</button>
+                        </div>
+                    </div>
+                    <input
+                        type="text"
+                        :disabled="readOnly"
+                        :value="res('grid_rows').value"
+                        placeholder="repeat(2, auto)"
+                        @change="emit('updateStyle', 'grid_rows', ($event.target as HTMLInputElement).value)"
+                        class="w-full rounded border border-gray-300 px-2 py-1 font-mono text-[10px] dark:border-gray-700 dark:bg-gray-800"
+                    />
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <div>
+                            <label class="mb-0.5 block text-[9px] text-gray-500">Col Gap</label>
+                            <input type="text" :disabled="readOnly" :value="res('column_gap').value" placeholder="16px" @change="emit('updateStyle', 'column_gap', ($event.target as HTMLInputElement).value)" class="w-full rounded border border-gray-300 px-1.5 py-0.5 text-[10px] dark:border-gray-700 dark:bg-gray-800" />
+                        </div>
+                        <div>
+                            <label class="mb-0.5 block text-[9px] text-gray-500">Row Gap</label>
+                            <input type="text" :disabled="readOnly" :value="res('row_gap').value" placeholder="16px" @change="emit('updateStyle', 'row_gap', ($event.target as HTMLInputElement).value)" class="w-full rounded border border-gray-300 px-1.5 py-0.5 text-[10px] dark:border-gray-700 dark:bg-gray-800" />
+                        </div>
+                    </div>
                 </div>
                 <div v-if="isFlex && (childCount ?? 0) >= 2" class="space-y-1" data-column-proportions="true">
                     <span class="block text-[10px] text-gray-500">Column Proportions</span>
@@ -352,6 +394,26 @@ function canReset(prop: string): boolean {
                             class="rounded py-0.5 text-[9px] font-semibold"
                         >
                             {{ sp.label }}
+                        </button>
+                    </div>
+                    <span class="block text-[10px] text-gray-500">Grid Row Span {{ badgeText('grid_row') }}</span>
+                    <div class="grid grid-cols-4 gap-1">
+                        <button
+                            v-for="rsp in ([
+                                { label: 'Auto', val: 'auto' },
+                                { label: 'Row 2', val: 'span 2' },
+                                { label: 'Row 3', val: 'span 3' },
+                                { label: 'Full', val: '1 / -1' },
+                            ] as const)"
+                            :key="rsp.val"
+                            type="button"
+                            :disabled="readOnly"
+                            :data-grid-row-span="rsp.val"
+                            @click="emit('updateStyle', 'grid_row', rsp.val)"
+                            :class="res('grid_row').value === rsp.val ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300'"
+                            class="rounded py-0.5 text-[9px] font-semibold"
+                        >
+                            {{ rsp.label }}
                         </button>
                     </div>
                 </div>
@@ -487,6 +549,105 @@ function canReset(prop: string): boolean {
                     @change="emit('updateStyle', 'container_name', ($event.target as HTMLInputElement).value.trim().toLowerCase())"
                     class="w-full rounded border border-gray-300 px-2 py-1 font-mono text-[10px] dark:border-gray-700 dark:bg-gray-800"
                 />
+            </div>
+        </div>
+
+        <!-- SECTION E2: ROTATION -->
+        <div class="rounded-lg border border-gray-200 p-2 dark:border-gray-700" data-rotation-section="true">
+            <button type="button" @click="openSections.rotation = !openSections.rotation" class="flex w-full items-center justify-between font-bold uppercase tracking-wider text-gray-500">
+                <span>Rotation ({{ activeRotation }}°)</span>
+                <span>{{ openSections.rotation ? '▾' : '▸' }}</span>
+            </button>
+            <div v-if="openSections.rotation" class="mt-2 space-y-2">
+                <div class="flex items-center gap-1.5">
+                    <input
+                        type="range"
+                        min="-180"
+                        max="360"
+                        step="1"
+                        :disabled="readOnly"
+                        :value="activeRotation"
+                        data-rotation-slider="true"
+                        aria-label="Rotation angle slider"
+                        @input="setRotation(Number(($event.target as HTMLInputElement).value))"
+                        class="h-1.5 flex-1 cursor-pointer accent-indigo-600"
+                    />
+                    <input
+                        type="number"
+                        min="-360"
+                        max="360"
+                        step="1"
+                        :disabled="readOnly"
+                        :value="activeRotation"
+                        data-rotation-input="true"
+                        aria-label="Rotation angle in degrees"
+                        @change="setRotation(Number(($event.target as HTMLInputElement).value))"
+                        class="w-16 rounded border border-gray-300 px-1.5 py-0.5 text-right font-mono text-[10px] dark:border-gray-700 dark:bg-gray-800"
+                    />
+                    <button
+                        type="button"
+                        :disabled="readOnly"
+                        data-rotation-reset="true"
+                        title="Reset rotation to 0°"
+                        @click="setRotation(0)"
+                        class="rounded bg-gray-100 px-1.5 py-0.5 text-[9px] font-semibold text-gray-700 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300"
+                    >
+                        Reset
+                    </button>
+                </div>
+                <div class="grid grid-cols-7 gap-1">
+                    <button
+                        v-for="ang in rotationPresets"
+                        :key="ang"
+                        type="button"
+                        :disabled="readOnly"
+                        :data-rotation-preset="ang"
+                        @click="setRotation(ang)"
+                        :class="activeRotation === ang ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300'"
+                        class="rounded py-0.5 text-[9px] font-semibold"
+                    >
+                        {{ ang }}°
+                    </button>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <label class="text-[9px] font-semibold text-gray-500">Origin</label>
+                    <select
+                        :disabled="readOnly"
+                        :value="activeTransformOrigin"
+                        data-transform-origin-select="true"
+                        aria-label="Transform origin"
+                        @change="emit('updateStyle', 'transform_origin', ($event.target as HTMLSelectElement).value)"
+                        class="flex-1 rounded border border-gray-300 px-1.5 py-0.5 text-[10px] dark:border-gray-700 dark:bg-gray-800"
+                    >
+                        <option v-for="o in TRANSFORM_ORIGIN_PRESETS" :key="o.value" :value="o.value">{{ o.label }}</option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-2 gap-1 border-t border-gray-200 pt-1.5 dark:border-gray-700" data-precision-geometry="true">
+                    <label class="flex items-center gap-1 text-[9px] text-gray-500">
+                        <span class="w-5 font-bold">X</span>
+                        <input type="text" :disabled="readOnly" :value="res('left').value" placeholder="0px" data-precision-x="true" @change="emit('updateStyle', 'left', ($event.target as HTMLInputElement).value.trim())" class="w-full rounded border border-gray-300 px-1 py-0.5 font-mono text-[10px] dark:border-gray-700 dark:bg-gray-800" />
+                    </label>
+                    <label class="flex items-center gap-1 text-[9px] text-gray-500">
+                        <span class="w-5 font-bold">Y</span>
+                        <input type="text" :disabled="readOnly" :value="res('top').value" placeholder="0px" data-precision-y="true" @change="emit('updateStyle', 'top', ($event.target as HTMLInputElement).value.trim())" class="w-full rounded border border-gray-300 px-1 py-0.5 font-mono text-[10px] dark:border-gray-700 dark:bg-gray-800" />
+                    </label>
+                    <label class="flex items-center gap-1 text-[9px] text-gray-500">
+                        <span class="w-5 font-bold">W</span>
+                        <input type="text" :disabled="readOnly" :value="res('width').value" placeholder="auto" data-precision-w="true" @change="emit('updateStyle', 'width', ($event.target as HTMLInputElement).value.trim())" class="w-full rounded border border-gray-300 px-1 py-0.5 font-mono text-[10px] dark:border-gray-700 dark:bg-gray-800" />
+                    </label>
+                    <label class="flex items-center gap-1 text-[9px] text-gray-500">
+                        <span class="w-5 font-bold">H</span>
+                        <input type="text" :disabled="readOnly" :value="res('height').value" placeholder="auto" data-precision-h="true" @change="emit('updateStyle', 'height', ($event.target as HTMLInputElement).value.trim())" class="w-full rounded border border-gray-300 px-1 py-0.5 font-mono text-[10px] dark:border-gray-700 dark:bg-gray-800" />
+                    </label>
+                    <label class="flex items-center gap-1 text-[9px] text-gray-500">
+                        <span class="w-7 font-bold">Gap</span>
+                        <input type="text" :disabled="readOnly" :value="res('gap').value" placeholder="0px" data-precision-gap="true" @change="emit('updateStyle', 'gap', ($event.target as HTMLInputElement).value.trim())" class="w-full rounded border border-gray-300 px-1 py-0.5 font-mono text-[10px] dark:border-gray-700 dark:bg-gray-800" />
+                    </label>
+                    <label class="flex items-center gap-1 text-[9px] text-gray-500">
+                        <span class="w-7 font-bold">Rot</span>
+                        <input type="text" readonly :value="activeRotation + '°'" data-precision-rot="true" class="w-full rounded border border-gray-200 bg-gray-50 px-1 py-0.5 font-mono text-[10px] dark:border-gray-700 dark:bg-gray-800/60" />
+                    </label>
+                </div>
             </div>
         </div>
 
