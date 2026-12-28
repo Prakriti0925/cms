@@ -139,6 +139,7 @@ class BlockStyleHelper
             'flex_wrap' => ['css' => 'flex-wrap', 'vals' => ['nowrap', 'wrap', 'wrap-reverse']],
             'justify_content' => ['css' => 'justify-content', 'vals' => ['flex-start', 'center', 'flex-end', 'space-between', 'space-around', 'space-evenly']],
             'align_items' => ['css' => 'align-items', 'vals' => ['stretch', 'flex-start', 'center', 'flex-end', 'baseline']],
+            'align_self' => ['css' => 'align-self', 'vals' => ['auto', 'flex-start', 'center', 'flex-end', 'stretch', 'baseline']],
             'align_content' => ['css' => 'align-content', 'vals' => ['stretch', 'flex-start', 'center', 'flex-end', 'space-between', 'space-around']],
             'position' => ['css' => 'position', 'vals' => ['static', 'relative', 'absolute', 'fixed', 'sticky']],
             'overflow' => ['css' => 'overflow', 'vals' => ['visible', 'hidden', 'auto', 'scroll']],
@@ -207,6 +208,13 @@ class BlockStyleHelper
             $tr = trim((string) $props['transform']);
             if (preg_match('/^(?:translate[XY]?\(-?[0-9.]+(?:px|rem|%)\)|scale\([0-9.]+\)|rotate\(-?[0-9.]+deg\))(?:\s+(?:translate[XY]?\(-?[0-9.]+(?:px|rem|%)\)|scale\([0-9.]+\)|rotate\(-?[0-9.]+deg\)))*$/i', $tr)) {
                 $rules['transform'] = 'transform: '.$tr;
+            }
+        }
+
+        if (isset($props['transform_origin']) && $isSafe($props['transform_origin'])) {
+            $to = trim((string) $props['transform_origin']);
+            if (preg_match('/^(?:(?:top|bottom|left|right|center|[0-9.]+(?:%|px|rem))(?:\s+(?:top|bottom|left|right|center|[0-9.]+(?:%|px|rem)))?)$/i', $to)) {
+                $rules['transform-origin'] = 'transform-origin: '.$to;
             }
         }
 

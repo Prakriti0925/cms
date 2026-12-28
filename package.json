@@ -5,7 +5,7 @@
     "scripts": {
         "build": "vite build",
         "dev": "vite",
-        "test:builder": "node --test --test-isolation=none resources/js/builder/protocol.test.mjs resources/js/builder/layoutDiagnostics.test.mjs resources/js/builder/sectionTemplates.test.mjs resources/js/builder/dropResolver.test.mjs resources/js/builder/columnResize.test.mjs"
+        "test:builder": "node --test --test-isolation=none resources/js/builder/protocol.test.mjs resources/js/builder/layoutDiagnostics.test.mjs resources/js/builder/sectionTemplates.test.mjs resources/js/builder/dropResolver.test.mjs resources/js/builder/columnResize.test.mjs resources/js/builder/gridHelpers.test.mjs resources/js/builder/alignmentEngine.test.mjs resources/js/builder/geometryEngine.test.mjs resources/js/builder/resizeEngine.test.mjs resources/js/builder/gridSnap.test.mjs resources/js/builder/multiSelectionEngine.test.mjs resources/js/builder/layerEngine.test.mjs resources/js/builder/rotationEngine.test.mjs resources/js/builder/groupRotationEngine.test.mjs resources/js/builder/canvasViewport.test.mjs resources/js/builder/advancedSnapEngine.test.mjs resources/js/builder/layerLockEngine.test.mjs resources/js/builder/groupingEngine.test.mjs resources/js/builder/duplicationEngine.test.mjs resources/js/builder/clipboardEngine.test.mjs resources/js/builder/precisionLayoutEngine.test.mjs"
     },
     "devDependencies": {
         "@axe-core/playwright": "^4.14.1",

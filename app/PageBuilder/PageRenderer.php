@@ -261,6 +261,12 @@ class PageRenderer
                     e($type),
                     $displayIndex
                 );
+                if (! empty($data['_hidden'])) {
+                    $editorAttrs .= ' data-cms-hidden="1"';
+                }
+                if (! empty($data['_locked']) || ! empty($block['locks']['move'])) {
+                    $editorAttrs .= ' data-cms-locked="1"';
+                }
 
                 if ($isLinkedPreset) {
                     $editorAttrs .= ' data-cms-preset-linked="1"';
