@@ -1,4 +1,5 @@
 import { createApp } from 'vue';
+import './builderTheme.css';
 import BuilderApp from './BuilderApp.vue';
 
 function mountBuilder(): void {

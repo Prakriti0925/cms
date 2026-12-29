@@ -1,4 +1,6 @@
 import { reactive } from 'vue';
+import { copyBreakpointStylesMap } from './responsiveStyle';
+import { applyPresetToBlockStyle, type DesignPreset } from './stylePresetEngine';
 import { canDropBlock, placeBlockInGridCell, transformSideBySide, type DropZone } from './dropResolver';
 import { reorderLayer, type LayerAction } from './layerEngine';
 import { isBlockLocked, setBlocksLockState } from './layerLockEngine';
@@ -70,7 +72,7 @@ export function createBuilderStore() {
         leftDrawerOpen: true,
         leftTab: 'widgets' as 'widgets' | 'patterns' | 'outline' | 'inspector' | 'tokens' | 'components',
         inspectorOpen: true,
-        inspectorTab: 'general' as 'general' | 'layout' | 'style' | 'interactions',
+        inspectorTab: 'general' as 'general' | 'layout' | 'style' | 'interactions' | 'advanced',
         healthDrawerOpen: false,
         healthIssues: [] as HealthIssue[],
         history: [] as BlockNode[][],
@@ -193,12 +195,17 @@ export function createBuilderStore() {
     function insertBlocks(blocks: Array<{ type: string; schema_version?: number; data?: Record<string, unknown> }>): void {
         if (state.readOnly || blocks.length === 0) return;
 
-        const nodes: BlockNode[] = blocks.map((block) => ({
-            id: makeUuid(),
-            type: block.type,
-            schema_version: block.schema_version || 1,
-            data: JSON.parse(JSON.stringify(block.data || {})),
-        }));
+        const nodes: BlockNode[] = blocks.map((block) =>
+            reassignIds(
+                {
+                    id: makeUuid(),
+                    type: block.type,
+                    schema_version: block.schema_version || 1,
+                    data: JSON.parse(JSON.stringify(block.data || {})),
+                },
+                makeUuid,
+            ),
+        );
 
         const selectedIndex = state.selectedId
             ? state.document.blocks.findIndex((block) => block.id === state.selectedId)
@@ -207,7 +214,9 @@ export function createBuilderStore() {
 
         state.document.blocks.splice(position, 0, ...nodes);
         state.selectedId = nodes[0].id;
+        state.selectedIds = [nodes[0].id];
         state.inspectorOpen = true;
+        markFullSync();
         pushHistory();
     }
 
@@ -288,6 +297,34 @@ export function createBuilderStore() {
         pushHistory();
     }
 
+    function copyBreakpointStyles(id: string, fromBp: Breakpoint): void {
+        if (state.readOnly) return;
+        const toBp = activeBreakpoint();
+        if (fromBp === toBp) return;
+        const blk = findBlockById(state.document.blocks, id);
+        if (!blk || isLocked(blk, 'content_only')) return;
+        const st = state.styleState;
+        const style = (blk.data.style && typeof blk.data.style === 'object' ? { ...blk.data.style } : {}) as Record<string, any>;
+        const copied = copyBreakpointStylesMap(style, fromBp, toBp, st);
+        if (Object.keys(copied).length === 0) return;
+        const bpObj = style[toBp] && typeof style[toBp] === 'object' ? { ...style[toBp] } : {};
+        const stObj = bpObj[st] && typeof bpObj[st] === 'object' ? { ...bpObj[st] } : {};
+        bpObj[st] = { ...stObj, ...copied };
+        style[toBp] = bpObj;
+        blk.data.style = style;
+        markBlockDirty(id);
+        pushHistory();
+    }
+
+    function applyStylePreset(id: string, preset: DesignPreset, preserveLocal = false): void {
+        if (state.readOnly) return;
+        const blk = findBlockById(state.document.blocks, id);
+        if (!blk || isLocked(blk, 'content_only')) return;
+        blk.data.style = applyPresetToBlockStyle(blk.data.style as Record<string, any>, preset, preserveLocal);
+        markBlockDirty(id);
+        pushHistory();
+    }
+
     function applyColumnProportions(containerId: string, ratios: number[]): void {
         if (state.readOnly || ratios.length === 0) return;
         const container = findBlockById(state.document.blocks, containerId);
@@ -363,11 +400,18 @@ export function createBuilderStore() {
             moveBlock(draggedId, 9999, targetId, 0);
             return true;
         }
+        const draggedLoc = findBlockLocation(state.document.blocks, draggedId);
         const targetLoc = findBlockLocation(state.document.blocks, targetId);
-        if (!targetLoc) return false;
+        if (!draggedLoc || !targetLoc) return false;
         const parentId = targetLoc.parent ? targetLoc.parent.id : null;
-        const insertIndex = position === 'after' ? targetLoc.index + 1 : targetLoc.index;
-        moveBlock(draggedId, insertIndex, parentId, 0);
+        let insertIndex = position === 'after' ? targetLoc.index + 1 : targetLoc.index;
+        if (draggedLoc.list === targetLoc.list && draggedLoc.index < insertIndex) {
+            insertIndex -= 1;
+        }
+        if (draggedLoc.list === targetLoc.list && draggedLoc.index === insertIndex) {
+            return false;
+        }
+        moveBlock(draggedId, insertIndex, parentId, targetLoc.slotIndex);
         return true;
     }
 
@@ -1009,6 +1053,8 @@ export function createBuilderStore() {
         applyColumnProportions,
         resizeAdjacentColumns,
         resetBreakpointStyles,
+        copyBreakpointStyles,
+        applyStylePreset,
         adjustZIndex,
         convertLayout,
         copyBlock,

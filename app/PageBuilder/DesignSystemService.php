@@ -34,6 +34,7 @@ class DesignSystemService
                 'success' => '#16a34a',
                 'warning' => '#d97706',
                 'danger' => '#dc2626',
+                'info' => '#0284c7',
             ],
             'spacing' => [
                 'xs' => '0.25rem',

@@ -78,7 +78,7 @@ export const CURATED_SECTION_TEMPLATES: ProTemplateDefinition[] = [
             {
                 type: 'grid',
                 data: {
-                    columns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
+                    columns: 'repeat(3, minmax(0, 1fr))',
                     gap: '1.5rem',
                     blocks: [
                         { type: 'callout', data: { title: 'Visual Editing', body: 'Resize, reorder, and style directly on the live canvas.' } },
@@ -125,12 +125,14 @@ export const CURATED_SECTION_TEMPLATES: ProTemplateDefinition[] = [
                 data: { heading: 'Simple, transparent pricing', level: 'h2', style: { base: { normal: { alignment: 'center' } } } },
             },
             {
-                type: 'pricing_table',
+                type: 'grid',
                 data: {
-                    plans: [
-                        { name: 'Starter', price: '$29', period: '/mo', features: "1 Site\nCore Blocks\nEmail Support", cta_label: 'Start Free', cta_url: '#signup', featured: false },
-                        { name: 'Pro', price: '$79', period: '/mo', features: "5 Sites\nAll Pro Blocks\nPriority Support", cta_label: 'Choose Pro', cta_url: '#signup', featured: true },
-                        { name: 'Enterprise', price: '$199', period: '/mo', features: "Unlimited Sites\nCustom SLA\nDedicated Engineer", cta_label: 'Contact Sales', cta_url: '#contact', featured: false },
+                    columns: 'repeat(3, minmax(0, 1fr))',
+                    gap: '1.5rem',
+                    blocks: [
+                        { type: 'callout', data: { variant: 'info', title: 'Starter — $29/mo', body: '1 Site · Core Blocks · Email Support' } },
+                        { type: 'callout', data: { variant: 'success', title: 'Pro — $79/mo (Popular)', body: '5 Sites · All Pro Blocks · Priority Support' } },
+                        { type: 'callout', data: { variant: 'info', title: 'Enterprise — $199/mo', body: 'Unlimited Sites · Custom SLA · Dedicated Engineer' } },
                     ],
                 },
             },
@@ -153,7 +155,7 @@ export const CURATED_SECTION_TEMPLATES: ProTemplateDefinition[] = [
             {
                 type: 'grid',
                 data: {
-                    columns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
+                    columns: 'repeat(2, minmax(0, 1fr))',
                     gap: '1.5rem',
                     blocks: [
                         { type: 'quote', data: { quote: 'We cut landing-page launch time from days to under an hour.', author: 'Maya Lin, VP of Marketing' } },

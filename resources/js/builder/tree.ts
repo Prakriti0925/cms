@@ -4,6 +4,7 @@ export interface BlockLocation {
     list: BlockNode[];
     index: number;
     parent: BlockNode | null;
+    slotIndex: number;
 }
 
 const CONTAINER_TYPES = new Set([
@@ -54,14 +55,15 @@ export function walkBlocks(blocks: BlockNode[], visitor: (block: BlockNode, pare
     }
 }
 
-export function findBlockLocation(blocks: BlockNode[], id: string, parent: BlockNode | null = null): BlockLocation | null {
+export function findBlockLocation(blocks: BlockNode[], id: string, parent: BlockNode | null = null, slotIndex = 0): BlockLocation | null {
     for (let i = 0; i < blocks.length; i++) {
         const block = blocks[i];
         if (block.id === id) {
-            return { list: blocks, index: i, parent };
+            return { list: blocks, index: i, parent, slotIndex };
         }
-        for (const childList of getChildLists(block)) {
-            const found = findBlockLocation(childList, id, block);
+        const childLists = getChildLists(block);
+        for (let s = 0; s < childLists.length; s++) {
+            const found = findBlockLocation(childLists[s], id, block, s);
             if (found) return found;
         }
     }
@@ -116,6 +118,8 @@ export function resolveContainerSlotList(blocks: BlockNode[], parentId: string, 
 
 export function reassignIds(node: BlockNode, makeId: () => string): BlockNode {
     node.id = makeId();
+    if (!node.schema_version) node.schema_version = 1;
+    if (!node.data || typeof node.data !== 'object') node.data = {};
     for (const childList of getChildLists(node)) {
         for (const child of childList) {
             reassignIds(child, makeId);

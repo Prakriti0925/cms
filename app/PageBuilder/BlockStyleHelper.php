@@ -92,6 +92,10 @@ class BlockStyleHelper
             'letter_spacing' => ['css' => 'letter-spacing', 'rx' => '/^-?[0-9.]+(?:rem|px|em)$/i'],
             'word_spacing' => ['css' => 'word-spacing', 'rx' => '/^-?[0-9.]+(?:rem|px|em)$/i'],
             'font_family' => ['css' => 'font-family', 'rx' => '/^(?:var\(--cms-font-[a-z0-9-]+\)|system-ui|sans-serif|serif|monospace|inherit)$/i'],
+            'text_decoration_color' => ['css' => 'text-decoration-color', 'rx' => $colorRx],
+            'text_decoration_thickness' => ['css' => 'text-decoration-thickness', 'rx' => '/^(?:auto|from-font|[0-9.]+(?:px|rem|em|%))$/i'],
+            'text_underline_offset' => ['css' => 'text-underline-offset', 'rx' => $offsetRx],
+            'text_indent' => ['css' => 'text-indent', 'rx' => $offsetRx],
             'border_radius' => ['css' => 'border-radius', 'rx' => $spacingRx],
             'border_top_left_radius' => ['css' => 'border-top-left-radius', 'rx' => $unitLengthRx],
             'border_top_right_radius' => ['css' => 'border-top-right-radius', 'rx' => $unitLengthRx],
@@ -99,6 +103,9 @@ class BlockStyleHelper
             'border_bottom_left_radius' => ['css' => 'border-bottom-left-radius', 'rx' => $unitLengthRx],
             'border_width' => ['css' => 'border-width', 'rx' => $spacingRx],
             'border_color' => ['css' => 'border-color', 'rx' => $colorRx],
+            'outline_width' => ['css' => 'outline-width', 'rx' => $unitLengthRx],
+            'outline_color' => ['css' => 'outline-color', 'rx' => $colorRx],
+            'outline_offset' => ['css' => 'outline-offset', 'rx' => $offsetRx],
             'background' => ['css' => 'background-color', 'rx' => $colorRx],
             'bg_color' => ['css' => 'background-color', 'rx' => $colorRx],
             'color' => ['css' => 'color', 'rx' => $colorRx],
@@ -114,7 +121,15 @@ class BlockStyleHelper
             'object_position' => ['css' => 'object-position', 'rx' => '/^(?:(?:100|[1-9]?[0-9])%\s+(?:100|[1-9]?[0-9])%|(?:left|center|right)\s+(?:top|center|bottom)|center)$/i'],
             'grid_column' => ['css' => 'grid-column', 'rx' => '/^(?:auto|span\s+[1-6]|[1-7](?:\s*\/\s*(?:span\s+[1-6]|[1-7]|-1))?)$/i'],
             'grid_row' => ['css' => 'grid-row', 'rx' => '/^(?:auto|span\s+[1-6]|[1-7](?:\s*\/\s*(?:span\s+[1-6]|[1-7]|-1))?)$/i'],
+            'grid_area' => ['css' => 'grid-area', 'rx' => '/^[a-z][a-z0-9_-]{0,31}$/i'],
+            'place_items' => ['css' => 'place-items', 'rx' => '/^(?:stretch|start|center|end)(?:\s+(?:stretch|start|center|end))?$/i'],
+            'place_content' => ['css' => 'place-content', 'rx' => '/^(?:stretch|start|center|end|space-between|space-around|space-evenly)(?:\s+(?:stretch|start|center|end|space-between|space-around|space-evenly))?$/i'],
+            'place_self' => ['css' => 'place-self', 'rx' => '/^(?:auto|stretch|start|center|end)(?:\s+(?:auto|stretch|start|center|end))?$/i'],
             'transition' => ['css' => 'transition', 'rx' => '/^(?:all|opacity|transform|color|background-color)\s+[0-9]{1,4}ms\s+(?:ease|ease-in|ease-out|ease-in-out|linear)$/i'],
+            'animation_duration' => ['css' => 'animation-duration', 'rx' => '/^(?:[0-9]{1,5}ms|[0-9]+(?:\.[0-9]+)?s)$/i'],
+            'animation_delay' => ['css' => 'animation-delay', 'rx' => '/^(?:[0-9]{1,5}ms|[0-9]+(?:\.[0-9]+)?s)$/i'],
+            'animation_iteration_count' => ['css' => 'animation-iteration-count', 'rx' => '/^(?:infinite|[1-9][0-9]?)$/i'],
+            'animation_timing_function' => ['css' => 'animation-timing-function', 'rx' => '/^(?:ease|ease-in|ease-out|ease-in-out|linear|cubic-bezier\(\s*[0-9.]+\s*,\s*-?[0-9.]+\s*,\s*[0-9.]+\s*,\s*-?[0-9.]+\s*\))$/i'],
         ];
 
         foreach ($map as $key => $spec) {
@@ -132,8 +147,19 @@ class BlockStyleHelper
             'text_decoration' => ['css' => 'text-decoration', 'vals' => ['none', 'underline', 'line-through', 'overline']],
             'white_space' => ['css' => 'white-space', 'vals' => ['normal', 'nowrap', 'pre-wrap']],
             'text_wrap' => ['css' => 'text-wrap', 'vals' => ['balance', 'pretty', 'wrap', 'nowrap']],
+            'font_style' => ['css' => 'font-style', 'vals' => ['normal', 'italic', 'oblique']],
+            'font_stretch' => ['css' => 'font-stretch', 'vals' => ['normal', 'condensed', 'semi-condensed', 'expanded', 'semi-expanded', '75%', '87.5%', '100%', '112.5%', '125%']],
+            'font_optical_sizing' => ['css' => 'font-optical-sizing', 'vals' => ['auto', 'none']],
+            'word_break' => ['css' => 'word-break', 'vals' => ['normal', 'break-all', 'keep-all', 'break-word']],
+            'overflow_wrap' => ['css' => 'overflow-wrap', 'vals' => ['normal', 'break-word', 'anywhere']],
+            'text_overflow' => ['css' => 'text-overflow', 'vals' => ['clip', 'ellipsis']],
+            'vertical_align' => ['css' => 'vertical-align', 'vals' => ['baseline', 'top', 'middle', 'bottom', 'text-top', 'text-bottom', 'sub', 'super']],
             'box_sizing' => ['css' => 'box-sizing', 'vals' => ['border-box', 'content-box']],
             'border_style' => ['css' => 'border-style', 'vals' => ['none', 'solid', 'dashed', 'dotted']],
+            'outline_style' => ['css' => 'outline-style', 'vals' => ['none', 'solid', 'dashed', 'dotted', 'double']],
+            'mix_blend_mode' => ['css' => 'mix-blend-mode', 'vals' => ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'hard-light', 'soft-light', 'difference', 'exclusion', 'luminosity']],
+            'background_blend_mode' => ['css' => 'background-blend-mode', 'vals' => ['normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten', 'color-dodge', 'color-burn', 'difference', 'luminosity']],
+            'background_origin' => ['css' => 'background-origin', 'vals' => ['border-box', 'padding-box', 'content-box']],
             'display' => ['css' => 'display', 'vals' => ['block', 'inline-block', 'flex', 'grid', 'inline-flex', 'inline-grid', 'none']],
             'flex_direction' => ['css' => 'flex-direction', 'vals' => ['row', 'row-reverse', 'column', 'column-reverse']],
             'flex_wrap' => ['css' => 'flex-wrap', 'vals' => ['nowrap', 'wrap', 'wrap-reverse']],
@@ -141,6 +167,8 @@ class BlockStyleHelper
             'align_items' => ['css' => 'align-items', 'vals' => ['stretch', 'flex-start', 'center', 'flex-end', 'baseline']],
             'align_self' => ['css' => 'align-self', 'vals' => ['auto', 'flex-start', 'center', 'flex-end', 'stretch', 'baseline']],
             'align_content' => ['css' => 'align-content', 'vals' => ['stretch', 'flex-start', 'center', 'flex-end', 'space-between', 'space-around']],
+            'grid_auto_flow' => ['css' => 'grid-auto-flow', 'vals' => ['row', 'column', 'dense', 'row dense', 'column dense']],
+            'justify_items' => ['css' => 'justify-items', 'vals' => ['stretch', 'start', 'center', 'end']],
             'position' => ['css' => 'position', 'vals' => ['static', 'relative', 'absolute', 'fixed', 'sticky']],
             'overflow' => ['css' => 'overflow', 'vals' => ['visible', 'hidden', 'auto', 'scroll']],
             'object_fit' => ['css' => 'object-fit', 'vals' => ['cover', 'contain', 'fill', 'none']],
@@ -151,6 +179,10 @@ class BlockStyleHelper
             'visibility' => ['css' => 'visibility', 'vals' => ['visible', 'hidden']],
             'cursor' => ['css' => 'cursor', 'vals' => ['auto', 'default', 'pointer', 'not-allowed', 'grab']],
             'pointer_events' => ['css' => 'pointer-events', 'vals' => ['auto', 'none']],
+            'animation_name' => ['css' => 'animation-name', 'vals' => ['none', 'cms-fade-in', 'cms-fade-out', 'cms-slide-up', 'cms-slide-down', 'cms-slide-left', 'cms-slide-right', 'cms-zoom-in', 'cms-zoom-out', 'cms-rotate', 'cms-bounce', 'cms-pulse']],
+            'animation_direction' => ['css' => 'animation-direction', 'vals' => ['normal', 'reverse', 'alternate', 'alternate-reverse']],
+            'animation_fill_mode' => ['css' => 'animation-fill-mode', 'vals' => ['none', 'forwards', 'backwards', 'both']],
+            'animation_play_state' => ['css' => 'animation-play-state', 'vals' => ['running', 'paused']],
         ];
 
         foreach ($enums as $key => $spec) {
@@ -171,28 +203,115 @@ class BlockStyleHelper
 
         if (isset($props['box_shadow']) && is_string($props['box_shadow'])) {
             $bs = trim($props['box_shadow']);
+            $singleShadowRx = '/^(?:inset\s+)?-?[0-9.]+(?:px|rem)\s+-?[0-9.]+(?:px|rem)(?:\s+[0-9.]+(?:px|rem)){0,2}\s+(?:#[0-9a-f]{3,8}|rgba?\(\s*[0-9.,%\s]+\))$/i';
             if (isset(self::SHADOW_PRESETS[$bs])) {
                 $rules['box-shadow'] = 'box-shadow: '.self::SHADOW_PRESETS[$bs];
             } elseif (preg_match('/^var\(--cms-shadow-[a-z0-9-]+\)$/i', $bs)) {
                 $rules['box-shadow'] = 'box-shadow: '.$bs;
-            } elseif (
-                $isSafe($bs)
-                && preg_match('/^(?:inset\s+)?-?[0-9.]+(?:px|rem)\s+-?[0-9.]+(?:px|rem)(?:\s+[0-9.]+(?:px|rem)){0,2}\s+(?:#[0-9a-f]{3,8}|rgba?\(\s*[0-9.,%\s]+\))$/i', $bs)
-            ) {
-                $rules['box-shadow'] = 'box-shadow: '.$bs;
+            } elseif ($isSafe($bs)) {
+                $layers = preg_split('/\s*,\s*(?![^()]*\))/', $bs) ?: [];
+                $validLayers = [];
+                foreach (array_slice($layers, 0, 5) as $layer) {
+                    $layer = trim($layer);
+                    if ($layer !== '' && preg_match($singleShadowRx, $layer)) {
+                        $validLayers[] = $layer;
+                    } else {
+                        $validLayers = [];
+                        break;
+                    }
+                }
+                if ($validLayers !== []) {
+                    $rules['box-shadow'] = 'box-shadow: '.implode(', ', $validLayers);
+                }
             }
         }
 
-        if (isset($props['bg_gradient']) && $isSafe($props['bg_gradient'])) {
-            $grad = trim((string) $props['bg_gradient']);
-            if (preg_match('/^(?:linear|radial)-gradient\([0-9a-zA-Z#(),.%\s-]+\)$/i', $grad)) {
-                $rules['background-image'] = 'background-image: '.$grad;
+        if (isset($props['text_shadow']) && $isSafe($props['text_shadow'])) {
+            $ts = trim((string) $props['text_shadow']);
+            $singleTsRx = '/^-?[0-9.]+(?:px|rem)\s+-?[0-9.]+(?:px|rem)(?:\s+[0-9.]+(?:px|rem))?\s+(?:#[0-9a-f]{3,8}|rgba?\(\s*[0-9.,%\s]+\))$/i';
+            if ($ts === 'none') {
+                $rules['text-shadow'] = 'text-shadow: none';
+            } else {
+                $tsLayers = preg_split('/\s*,\s*(?![^()]*\))/', $ts) ?: [];
+                $validTs = [];
+                foreach (array_slice($tsLayers, 0, 5) as $tl) {
+                    $tl = trim($tl);
+                    if ($tl !== '' && preg_match($singleTsRx, $tl)) {
+                        $validTs[] = $tl;
+                    } else {
+                        $validTs = [];
+                        break;
+                    }
+                }
+                if ($validTs !== []) {
+                    $rules['text-shadow'] = 'text-shadow: '.implode(', ', $validTs);
+                }
+            }
+        }
+
+        $filterFnRx = '(?:blur\([0-9.]+(?:px|rem)\)|(?:brightness|contrast|grayscale|invert|saturate|sepia|opacity)\([0-9.]+%?\)|hue-rotate\(-?[0-9.]+deg\))';
+        if (isset($props['filter']) && $isSafe($props['filter'])) {
+            $flt = trim((string) $props['filter']);
+            if ($flt === 'none' || preg_match('/^'.$filterFnRx.'(?:\s+'.$filterFnRx.'){0,8}$/i', $flt)) {
+                $rules['filter'] = 'filter: '.$flt;
+            }
+        }
+
+        if (isset($props['backdrop_filter']) && $isSafe($props['backdrop_filter'])) {
+            $bf = trim((string) $props['backdrop_filter']);
+            if ($bf === 'none' || preg_match('/^'.$filterFnRx.'(?:\s+'.$filterFnRx.'){0,5}$/i', $bf)) {
+                $rules['-webkit-backdrop-filter'] = '-webkit-backdrop-filter: '.$bf;
+                $rules['backdrop-filter'] = 'backdrop-filter: '.$bf;
+            }
+        }
+
+        if (isset($props['clip_path']) && $isSafe($props['clip_path'])) {
+            $cp = trim((string) $props['clip_path']);
+            if (
+                $cp === 'none'
+                || preg_match('/^(?:circle\([0-9.]+%(?:\s+at\s+[0-9.]+%\s+[0-9.]+%)?\)|ellipse\([0-9.]+%\s+[0-9.]+%(?:\s+at\s+[0-9.]+%\s+[0-9.]+%)?\)|inset\([0-9.]+(?:%|px)(?:\s+[0-9.]+(?:%|px)){0,3}(?:\s+round\s+[0-9.]+(?:%|px))?\)|polygon\([0-9.%\s,]+\))$/i', $cp)
+            ) {
+                $rules['clip-path'] = 'clip-path: '.$cp;
+            }
+        }
+
+        if (isset($props['background_clip']) && is_string($props['background_clip'])) {
+            $bc = trim($props['background_clip']);
+            if (in_array($bc, ['border-box', 'padding-box', 'content-box', 'text'], true)) {
+                if ($bc === 'text') {
+                    $rules['-webkit-background-clip'] = '-webkit-background-clip: text';
+                }
+                $rules['background-clip'] = 'background-clip: '.$bc;
+            }
+        }
+
+        if (isset($props['bg_gradient']) && is_string($props['bg_gradient'])) {
+            $gradRaw = trim($props['bg_gradient']);
+            if ($gradRaw !== '' && ! preg_match('/[;{}<>`]|expression\s*\(|javascript:/i', $gradRaw)) {
+                $layerParts = preg_split('/\s*,\s*(?![^()]*\))/', $gradRaw) ?: [];
+                $validBgLayers = [];
+                foreach (array_slice($layerParts, 0, 6) as $part) {
+                    $part = trim($part);
+                    if (preg_match('/^(?:linear|radial|conic)-gradient\([0-9a-zA-Z#(),.%\s-]+\)$/i', $part)) {
+                        $validBgLayers[] = $part;
+                    } elseif (preg_match('/^url\(([\'"]?)(\/[a-zA-Z0-9._\/-]+)\1\)$/i', $part, $um)) {
+                        $safeUrl = $um[2];
+                        $validBgLayers[] = 'url("'.$safeUrl.'")';
+                    } else {
+                        $validBgLayers = [];
+                        break;
+                    }
+                }
+                if ($validBgLayers !== []) {
+                    $rules['background-image'] = 'background-image: '.implode(', ', $validBgLayers);
+                }
             }
         }
 
         if (isset($props['grid_columns']) && $isSafe($props['grid_columns'])) {
             $gc = trim((string) $props['grid_columns']);
-            if (preg_match('/^(?:repeat\(\d{1,2},\s*minmax\(0,\s*1fr\)\)|[0-9.]+fr(?:\s+[0-9.]+fr){0,5}|1fr)$/i', $gc)) {
+            $trackAtom = '(?:auto|[0-9.]+(?:fr|px|rem|%)|minmax\((?:0|[0-9.]+(?:px|rem|%)),\s*(?:1fr|[0-9.]+fr|auto)\))';
+            if (preg_match('/^(?:repeat\((?:\d{1,2}|auto-fit|auto-fill),\s*'.$trackAtom.'\)|'.$trackAtom.'(?:\s+'.$trackAtom.'){0,5})$/i', $gc)) {
                 $rules['grid-template-columns'] = 'grid-template-columns: '.$gc;
             }
         }
@@ -201,6 +320,23 @@ class BlockStyleHelper
             $gr = trim((string) $props['grid_rows']);
             if (preg_match('/^(?:repeat\(\d{1,2},\s*(?:auto|1fr|minmax\(0,\s*1fr\))\)|(?:auto|[0-9.]+(?:fr|px|rem))(?:\s+(?:auto|[0-9.]+(?:fr|px|rem))){0,5})$/i', $gr)) {
                 $rules['grid-template-rows'] = 'grid-template-rows: '.$gr;
+            }
+        }
+
+        $autoTrackAtom = '(?:auto|min-content|max-content|[0-9.]+(?:fr|px|rem|%)|minmax\((?:0|auto|min-content|max-content|[0-9.]+(?:px|rem|%)),\s*(?:auto|min-content|max-content|[0-9.]+(?:fr|px|rem|%))\))';
+        foreach (['grid_auto_columns' => 'grid-auto-columns', 'grid_auto_rows' => 'grid-auto-rows'] as $gKey => $gCss) {
+            if (isset($props[$gKey]) && $isSafe($props[$gKey])) {
+                $gv = trim((string) $props[$gKey]);
+                if (preg_match('/^'.$autoTrackAtom.'(?:\s+'.$autoTrackAtom.'){0,3}$/i', $gv)) {
+                    $rules[$gCss] = $gCss.': '.$gv;
+                }
+            }
+        }
+
+        if (isset($props['grid_template_areas']) && $isSafe($props['grid_template_areas'])) {
+            $gta = trim((string) $props['grid_template_areas']);
+            if (preg_match('/^(?:"(?:[a-z][a-z0-9_-]*|\.)(?:\s+(?:[a-z][a-z0-9_-]*|\.)){0,7}"(?:\s+|$)){1,8}$/i', $gta)) {
+                $rules['grid-template-areas'] = 'grid-template-areas: '.$gta;
             }
         }
 
@@ -296,7 +432,7 @@ class BlockStyleHelper
 
         $emitStates = static function (string $sel, array $states): array {
             $out = [];
-            $typographyKeys = ['font_size', 'font_weight', 'line_height', 'letter_spacing', 'word_spacing', 'alignment', 'text_transform', 'text_decoration', 'color', 'text_color'];
+            $typographyKeys = ['font_size', 'font_weight', 'font_style', 'font_stretch', 'font_optical_sizing', 'line_height', 'letter_spacing', 'word_spacing', 'alignment', 'text_transform', 'text_decoration', 'text_decoration_color', 'text_decoration_thickness', 'text_underline_offset', 'text_indent', 'word_break', 'overflow_wrap', 'text_overflow', 'text_shadow', 'color', 'text_color'];
 
             $emitRule = static function (string $targetSel, array $props) use (&$out, $typographyKeys): void {
                 $decl = self::compileDeclarations($props);
@@ -422,7 +558,24 @@ class BlockStyleHelper
         if ($blockRules !== []) {
             // Emit per-block rules unlayered so explicit block overrides always beat
             // both @layer cms-global and unlayered theme stylesheets without !important.
-            $out[] = implode("\n", $blockRules);
+            $blocksCss = implode("\n", $blockRules);
+            $out[] = $blocksCss;
+            if (str_contains($blocksCss, 'animation-name: cms-')) {
+                $out[] = <<<'CSS'
+@keyframes cms-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cms-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes cms-slide-up { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes cms-slide-down { from { opacity: 0; transform: translateY(-24px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes cms-slide-left { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes cms-slide-right { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes cms-zoom-in { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: scale(1); } }
+@keyframes cms-zoom-out { from { opacity: 1; transform: scale(1.08); } to { opacity: 1; transform: scale(1); } }
+@keyframes cms-rotate { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+@keyframes cms-bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+@keyframes cms-pulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.85; transform: scale(1.03); } }
+@media (prefers-reduced-motion: reduce) { [class*="cms-blk-"] { animation: none !important; transition: none !important; } }
+CSS;
+            }
         }
 
         return implode("\n", $out);
