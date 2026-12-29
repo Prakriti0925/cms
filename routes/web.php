@@ -3,6 +3,7 @@
 use App\Http\Controllers\Admin\BuilderApiController;
 use App\Http\Controllers\Admin\BuilderCanvasController;
 use App\Http\Controllers\Admin\StudioBuilderController;
+use App\Http\Controllers\Admin\StylePresetController;
 use App\Http\Controllers\DraftPreviewController;
 use App\Http\Controllers\FormSubmissionController;
 use App\Http\Controllers\PageController;
@@ -55,6 +56,14 @@ Route::middleware(['web', Authenticate::class])->group(function (): void {
         ->name('builder.api.media.index');
     Route::post('/admin/api/builder/media', [BuilderApiController::class, 'uploadMedia'])
         ->name('builder.api.media');
+    Route::get('/admin/api/builder/style-presets', [StylePresetController::class, 'index'])
+        ->name('builder.api.style-presets.index');
+    Route::post('/admin/api/builder/style-presets', [StylePresetController::class, 'store'])
+        ->name('builder.api.style-presets.store');
+    Route::put('/admin/api/builder/style-presets/{stylePreset}', [StylePresetController::class, 'update'])
+        ->name('builder.api.style-presets.update');
+    Route::delete('/admin/api/builder/style-presets/{stylePreset}', [StylePresetController::class, 'destroy'])
+        ->name('builder.api.style-presets.destroy');
     Route::get('/admin/api/builder/design-system', [BuilderApiController::class, 'getDesignSystem'])
         ->name('builder.api.design-system.show');
     Route::put('/admin/api/builder/design-system', [BuilderApiController::class, 'updateDesignSystem'])
