@@ -1,5 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import {
+    THEME_PRESETS,
+    applyThemePreset,
+    exportDesignSystemJson,
+    importDesignSystemJson,
+} from './designSystemEngine';
 
 export interface DesignTokens {
     colors: Record<string, string>;
@@ -17,17 +23,44 @@ const emit = defineEmits<{
     (e: 'applyToken', prop: string, cssVar: string): void;
 }>();
 
-const activeTab = ref<'colors' | 'spacing' | 'radii' | 'shadows'>('colors');
+const activeTab = ref<'colors' | 'spacing' | 'radii' | 'shadows' | 'themes'>('colors');
 const tokenSearch = ref('');
 const newKey = ref('');
 const newValue = ref('');
+const importText = ref('');
+const importStatus = ref('');
 
 const filteredEntries = computed(() => {
+    if (activeTab.value === 'themes') return [];
     const entries = Object.entries(props.tokens[activeTab.value] ?? {});
     const q = tokenSearch.value.trim().toLowerCase();
     if (!q) return entries;
     return entries.filter(([k, v]) => k.toLowerCase().includes(q) || String(v).toLowerCase().includes(q));
 });
+
+function selectThemePreset(presetId: string): void {
+    emit('updateTokens', applyThemePreset(props.tokens, presetId));
+}
+
+function handleExportJson(): void {
+    importText.value = exportDesignSystemJson(props.tokens);
+    importStatus.value = 'Exported current theme JSON.';
+}
+
+function handleImportJson(): void {
+    const parsed = importDesignSystemJson(importText.value);
+    if (!parsed) {
+        importStatus.value = 'Invalid or unsafe theme JSON.';
+        return;
+    }
+    emit('updateTokens', {
+        colors: { ...props.tokens.colors, ...parsed.colors },
+        spacing: { ...props.tokens.spacing, ...parsed.spacing },
+        radii: { ...props.tokens.radii, ...parsed.radii },
+        shadows: { ...props.tokens.shadows, ...parsed.shadows },
+    });
+    importStatus.value = 'Theme JSON imported.';
+}
 
 function updateEntry(group: keyof DesignTokens, key: string, value: string): void {
     emit('updateTokens', {
@@ -45,7 +78,7 @@ function removeEntry(group: keyof DesignTokens, key: string): void {
 function addEntry(): void {
     const slug = newKey.value.trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '');
     const val = newValue.value.trim();
-    if (!slug || !val) return;
+    if (!slug || !val || activeTab.value === 'themes') return;
     updateEntry(activeTab.value, slug, val);
     newKey.value = '';
     newValue.value = '';
@@ -54,17 +87,50 @@ function addEntry(): void {
 
 <template>
     <div class="space-y-3 text-xs">
-        <div class="grid grid-cols-4 gap-1 rounded-lg bg-gray-100 p-1 dark:bg-gray-800">
+        <div class="grid grid-cols-5 gap-1 rounded-lg bg-gray-100 p-1 dark:bg-gray-800">
             <button
-                v-for="tab in (['colors', 'spacing', 'radii', 'shadows'] as const)"
+                v-for="tab in (['colors', 'spacing', 'radii', 'shadows', 'themes'] as const)"
                 :key="tab"
                 type="button"
+                :data-ds-tab="tab"
                 @click="activeTab = tab"
                 :class="activeTab === tab ? 'bg-primary-600 text-white' : 'text-gray-600 dark:text-gray-300'"
                 class="rounded-md py-1 text-[10px] font-semibold capitalize transition"
             >
                 {{ tab }}
             </button>
+        </div>
+
+        <div v-if="activeTab === 'themes'" class="space-y-2 rounded-xl border border-gray-200 p-2.5 dark:border-gray-700" data-ds-themes-tab="true">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Theme Variants (Light / Dark)</div>
+            <div class="grid grid-cols-3 gap-1.5">
+                <button
+                    v-for="preset in THEME_PRESETS"
+                    :key="preset.id"
+                    type="button"
+                    :data-theme-preset="preset.id"
+                    @click="selectThemePreset(preset.id)"
+                    class="rounded-lg border border-gray-200 p-2 text-left hover:border-indigo-500 dark:border-gray-700"
+                >
+                    <div class="text-[10px] font-semibold">{{ preset.name }}</div>
+                    <div class="mt-1 flex gap-1">
+                        <span class="h-3 w-3 rounded-full border" :style="{ background: preset.tokens.colors.primary }"></span>
+                        <span class="h-3 w-3 rounded-full border" :style="{ background: preset.tokens.colors.background }"></span>
+                        <span class="h-3 w-3 rounded-full border" :style="{ background: preset.tokens.colors.accent }"></span>
+                    </div>
+                </button>
+            </div>
+            <div class="space-y-1 border-t border-gray-200 pt-2 dark:border-gray-700">
+                <div class="flex items-center justify-between">
+                    <span class="text-[10px] font-bold uppercase text-gray-500">Import / Export JSON</span>
+                    <div class="flex gap-1">
+                        <button type="button" data-ds-export="true" @click="handleExportJson" class="rounded bg-gray-100 px-2 py-0.5 text-[10px] font-semibold dark:bg-gray-800">Export</button>
+                        <button type="button" data-ds-import="true" @click="handleImportJson" class="rounded bg-indigo-600 px-2 py-0.5 text-[10px] font-semibold text-white">Import</button>
+                    </div>
+                </div>
+                <textarea v-model="importText" rows="3" placeholder="Paste theme JSON here..." class="w-full rounded border border-gray-300 p-1.5 font-mono text-[10px] dark:border-gray-700 dark:bg-gray-800"></textarea>
+                <p v-if="importStatus" class="text-[10px] text-indigo-600 dark:text-indigo-400">{{ importStatus }}</p>
+            </div>
         </div>
 
         <!-- Live Design System Preview -->

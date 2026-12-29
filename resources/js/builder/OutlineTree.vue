@@ -15,7 +15,7 @@ const props = withDefaults(
         depth?: number;
         dragId?: string | null;
         dragOverId?: string | null;
-        dragOverMode?: 'before' | 'inside' | null;
+        dragOverMode?: 'before' | 'after' | 'inside' | null;
         searchQuery?: string;
     }>(),
     {
@@ -46,8 +46,8 @@ const emit = defineEmits<{
     (e: 'batchDistribute', ids: string[], axis: 'horizontal' | 'vertical'): void;
     (e: 'clearSelection'): void;
     (e: 'dragStart', event: DragEvent, blockId: string): void;
-    (e: 'dragOver', blockId: string, mode: 'before' | 'inside'): void;
-    (e: 'drop', blockId: string, mode: 'before' | 'inside'): void;
+    (e: 'dragOver', blockId: string, mode: 'before' | 'after' | 'inside'): void;
+    (e: 'drop', blockId: string, mode: 'before' | 'after' | 'inside'): void;
     (e: 'dropRoot'): void;
     (e: 'dragEnd'): void;
 }>();
@@ -148,13 +148,17 @@ function commitRename(blk: BlockNode): void {
     emit('rename', blk.id, next);
 }
 
-function computeDropMode(event: DragEvent, blk: BlockNode): 'before' | 'inside' {
-    if (!isContainerBlock(blk)) return 'before';
+function computeDropMode(event: DragEvent, blk: BlockNode): 'before' | 'after' | 'inside' {
     const el = event.currentTarget as HTMLElement | null;
-    if (!el) return 'inside';
+    if (!el) return isContainerBlock(blk) ? 'inside' : 'after';
     const rect = el.getBoundingClientRect();
     const offsetY = event.clientY - rect.top;
-    return offsetY < rect.height * 0.3 ? 'before' : 'inside';
+    if (!isContainerBlock(blk)) {
+        return offsetY < rect.height * 0.5 ? 'before' : 'after';
+    }
+    if (offsetY < rect.height * 0.28) return 'before';
+    if (offsetY > rect.height * 0.72) return 'after';
+    return 'inside';
 }
 </script>
 
@@ -175,7 +179,7 @@ function computeDropMode(event: DragEvent, blk: BlockNode): 'before' | 'inside' 
                 type="button"
                 :data-lock-filter="f"
                 @click="lockFilter = f"
-                :class="lockFilter === f ? 'bg-indigo-600 text-white' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'"
+                :class="lockFilter === f ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300'"
                 class="flex-1 rounded py-0.5 text-[9px] font-semibold capitalize"
             >
                 {{ f }}
@@ -191,7 +195,7 @@ function computeDropMode(event: DragEvent, blk: BlockNode): 'before' | 'inside' 
         >
             <span class="font-semibold text-indigo-700 dark:text-indigo-300" aria-live="polite">{{ selectedIds.length }} selected</span>
             <div class="flex flex-wrap items-center gap-1">
-                <button type="button" @click="emit('group', selectedIds)" aria-label="Group selected blocks" class="rounded bg-indigo-600 px-1.5 py-0.5 font-semibold text-white focus:outline-none focus:ring-2 focus:ring-indigo-500">Group</button>
+                <button type="button" @click="emit('group', selectedIds)" aria-label="Group selected blocks" class="rounded bg-primary-600 px-1.5 py-0.5 font-semibold text-white focus:outline-none focus:ring-2 focus:ring-primary-500">Group</button>
                 <span class="mx-0.5 h-3 w-px bg-indigo-200 dark:bg-indigo-700" aria-hidden="true"></span>
                 <button type="button" data-batch-align="left" @click="emit('batchAlign', selectedIds, 'left')" title="Align Left" aria-label="Align Left" class="rounded border border-indigo-300 px-1 py-0.5 font-semibold text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-indigo-200">L</button>
                 <button type="button" data-batch-align="center" @click="emit('batchAlign', selectedIds, 'center')" title="Align Center" aria-label="Align Center" class="rounded border border-indigo-300 px-1 py-0.5 font-semibold text-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-indigo-200">C</button>
@@ -215,7 +219,7 @@ function computeDropMode(event: DragEvent, blk: BlockNode): 'before' | 'inside' 
                 :draggable="!readOnly && !isBlockLocked(blk) && renamingId !== blk.id"
                 @dragstart.stop="emit('dragStart', $event, blk.id)"
                 @dragover.prevent.stop="emit('dragOver', blk.id, computeDropMode($event, blk))"
-                @drop.prevent.stop="emit('drop', blk.id, computeDropMode($event, blk))"
+                @drop.prevent.stop="emit('drop', blk.id, dragOverId === blk.id && dragOverMode ? dragOverMode : computeDropMode($event, blk))"
                 @dragend.stop="emit('dragEnd')"
                 @click="emit('select', blk.id, $event)"
                 @contextmenu.prevent.stop="openContextMenu($event, blk)"
@@ -234,7 +238,8 @@ function computeDropMode(event: DragEvent, blk: BlockNode): 'before' | 'inside' 
                 }"
                 :class="[
                     'group cursor-pointer rounded-lg border border-gray-200 text-xs font-medium dark:border-gray-700',
-                    dragOverId === blk.id && dragOverMode === 'before' ? 'ring-2 ring-indigo-400' : '',
+                    dragOverId === blk.id && dragOverMode === 'before' ? 'border-t-2 border-t-indigo-500 ring-1 ring-indigo-400' : '',
+                    dragOverId === blk.id && dragOverMode === 'after' ? 'border-b-2 border-b-indigo-500 ring-1 ring-indigo-400' : '',
                     dragOverId === blk.id && dragOverMode === 'inside' ? 'ring-2 ring-emerald-400' : '',
                     dragId === blk.id ? 'opacity-50' : '',
                 ]"

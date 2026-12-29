@@ -27,7 +27,17 @@ const linkUrl = ref('https://');
 const linkError = ref('');
 let inputTimer: number | null = null;
 
-const dynamicTags = ['{{ site.name }}', '{{ page.title }}', '{{ author.name }}'];
+const dynamicTags: Array<{ expr: string; label: string; description: string }> = [
+    { expr: '{{ site.name }}', label: 'Site Name', description: 'Automatically inserts your website name' },
+    { expr: '{{ page.title }}', label: 'Page Title', description: 'Automatically inserts the current page title' },
+    { expr: '{{ author.name }}', label: 'Author Name', description: 'Automatically inserts the page author name' },
+];
+
+function detectedDynamicTags(val: unknown): Array<{ expr: string; label: string }> {
+    const str = String(val ?? '');
+    if (!str.includes('{{')) return [];
+    return dynamicTags.filter((t) => str.includes(t.expr));
+}
 
 function emitDebounced(value: unknown): void {
     if (inputTimer !== null) window.clearTimeout(inputTimer);
@@ -386,16 +396,31 @@ async function onFileChange(event: Event): Promise<void> {
             class="w-full rounded-lg border border-gray-300 text-xs dark:border-gray-700 dark:bg-gray-800"
         />
 
-        <div v-if="field.dynamic_tags" class="flex flex-wrap gap-1 pt-0.5">
-            <button
-                v-for="tag in dynamicTags"
-                :key="tag"
-                type="button"
-                @click="appendDynamicTag(tag)"
-                class="min-h-[24px] rounded bg-gray-100 px-2 py-1 font-mono text-[10px] text-gray-700 hover:bg-indigo-100 hover:text-indigo-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-indigo-950"
-            >
-                {{ tag }}
-            </button>
+        <div v-if="field.dynamic_tags" class="space-y-1.5 pt-1" data-dynamic-tags-bar="true">
+            <div v-if="detectedDynamicTags(modelValue).length > 0" class="flex flex-wrap items-center gap-1">
+                <span class="text-[9px] font-semibold uppercase tracking-wide text-indigo-600 dark:text-indigo-400">Active variables:</span>
+                <span
+                    v-for="active in detectedDynamicTags(modelValue)"
+                    :key="active.expr"
+                    :title="active.expr"
+                    class="inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300"
+                >
+                    {{ active.label }}
+                </span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1">
+                <span class="text-[9px] font-medium text-gray-500">Insert variable:</span>
+                <button
+                    v-for="tag in dynamicTags"
+                    :key="tag.expr"
+                    type="button"
+                    :title="`${tag.description} (${tag.expr})`"
+                    @click="appendDynamicTag(tag.expr)"
+                    class="min-h-[22px] rounded-md border border-gray-200 bg-gray-50 px-2 py-0.5 text-[10px] font-medium text-gray-700 transition hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-indigo-950"
+                >
+                    + {{ tag.label }}
+                </button>
+            </div>
         </div>
     </div>
 </template>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
+import { DEVICE_PRESETS, viewportForWidth, type DevicePreset } from './responsiveStyle';
 import type { Viewport } from './types';
 import {
     clampZoom,
@@ -16,14 +17,15 @@ const props = defineProps<{
     viewport: Viewport;
     targetWidth: number;
     scaleFactor: number;
-    sidebarHeight: number | null;
     draggingType: string | null;
+    devicePresetId?: string;
 }>();
 
 const emit = defineEmits<{
     (e: 'iframeLoad'): void;
     (e: 'canvasDrop', event: DragEvent): void;
     (e: 'containerResize', width: number): void;
+    (e: 'selectDevice', payload: { id: DevicePreset['id']; width: number; viewport: Viewport }): void;
 }>();
 
 const canvasWrap = ref<HTMLElement | null>(null);
@@ -180,8 +182,7 @@ defineExpose({
         <div
             ref="canvasWrap"
             class="rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-900"
-            :style="{ height: sidebarHeight ? sidebarHeight + 'px' : '76vh' }"
-            style="padding: 0.65rem 0.5rem 0.5rem; display: flex; flex-direction: column; min-height: 76vh;"
+            style="padding: 0.65rem 0.5rem 0.5rem; display: flex; flex-direction: column; height: 100%; min-height: 680px;"
         >
             <div
                 style="display: flex; align-items: center; justify-content: space-between; padding: 0 0.35rem 0.55rem; margin-bottom: 0.55rem; font-size: 0.75rem; flex-shrink: 0;"
@@ -220,7 +221,7 @@ defineExpose({
                         @load="emit('iframeLoad')"
                         title="Vue Visual Page Builder Canvas"
                         class="border-0 bg-white"
-                        :style="viewport === 'desktop'
+                        :style="viewport === 'desktop' && (!devicePresetId || devicePresetId === 'desktop')
                             ? { width: '100%', height: '100%' }
                             : {
                                 width: targetWidth + 'px',
@@ -248,6 +249,45 @@ defineExpose({
                     <span style="background: #4f46e5; color: #fff; padding: 0.5rem 1rem; border-radius: 9999px; font-size: 0.8125rem; font-weight: 700; box-shadow: 0 4px 12px rgba(79,70,229,0.35); pointer-events: none;">
                         Drop {{ draggingType }} widget here
                     </span>
+                </div>
+
+                <!-- Floating Device Preview Toolbar (Phase 8) -->
+                <div
+                    data-device-toolbar="true"
+                    role="toolbar"
+                    aria-label="Device Preview Presets"
+                    class="flex items-center gap-1 rounded-lg border border-gray-200 bg-white/95 px-2 py-1 text-[10px] font-semibold text-gray-700 shadow-md backdrop-blur dark:border-gray-700 dark:bg-gray-900/95 dark:text-gray-200"
+                    style="position: absolute; left: 12px; bottom: 52px; z-index: 60;"
+                >
+                    <button
+                        v-for="preset in DEVICE_PRESETS"
+                        :key="preset.id"
+                        type="button"
+                        :data-device-preset="preset.id"
+                        :title="`${preset.label} (${preset.width}×${preset.height})`"
+                        @click="emit('selectDevice', { id: preset.id, width: preset.width, viewport: preset.viewport })"
+                        class="rounded px-1.5 py-0.5 transition"
+                        :class="(props.devicePresetId ?? (props.viewport === 'mobile' ? 'mobile' : props.viewport === 'tablet' ? 'tablet' : 'desktop')) === preset.id
+                            ? 'bg-primary-600 text-white'
+                            : 'hover:bg-gray-100 dark:hover:bg-gray-800'"
+                    >
+                        {{ preset.width }}px
+                    </button>
+                    <span class="mx-0.5 h-3.5 w-px bg-gray-200 dark:bg-gray-700"></span>
+                    <input
+                        type="number"
+                        min="280"
+                        max="2560"
+                        step="10"
+                        data-device-custom-width="true"
+                        aria-label="Custom viewport width"
+                        :value="Math.round(targetWidth)"
+                        @change="(e) => {
+                            const w = Math.min(2560, Math.max(280, parseInt((e.target as HTMLInputElement).value, 10) || 1440));
+                            emit('selectDevice', { id: 'custom', width: w, viewport: viewportForWidth(w) });
+                        }"
+                        class="w-14 rounded border border-gray-300 bg-transparent px-1 py-0.5 text-center font-mono text-[10px] dark:border-gray-600"
+                    />
                 </div>
 
                 <!-- Floating Zoom & Pan Toolbar -->

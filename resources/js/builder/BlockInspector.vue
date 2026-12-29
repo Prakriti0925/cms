@@ -3,13 +3,16 @@ import { computed, ref } from 'vue';
 import ImageFocalPointEditor from './ImageFocalPointEditor.vue';
 import InspectorFieldRenderer from './InspectorFieldRenderer.vue';
 import InspectorStylePanel from './InspectorStylePanel.vue';
+import ComputedStylesPanel from './ComputedStylesPanel.vue';
+import { CLIENT_FIRST_SUGGESTIONS } from './stylePresets';
 import LayoutInspector from './LayoutInspector.vue';
+import AnimationPanel from './AnimationPanel.vue';
 import type { BlockNode, Breakpoint, StyleState, WidgetDefinition } from './types';
 
 const props = defineProps<{
     block: BlockNode;
     widget: WidgetDefinition;
-    activeTab: 'general' | 'layout' | 'style' | 'interactions';
+    activeTab: 'general' | 'layout' | 'style' | 'interactions' | 'advanced';
     breakpoint: Breakpoint;
     styleState: StyleState;
     brandSwatches: Record<string, string>;
@@ -18,16 +21,18 @@ const props = defineProps<{
     mediaUploadUrl: string;
     csrfToken: string;
     allBlocks?: BlockNode[];
+    canvasFrame?: HTMLIFrameElement | null;
 }>();
 
 const emit = defineEmits<{
-    (e: 'update:activeTab', tab: 'general' | 'layout' | 'style' | 'interactions'): void;
+    (e: 'update:activeTab', tab: 'general' | 'layout' | 'style' | 'interactions' | 'advanced'): void;
     (e: 'update:styleState', state: StyleState): void;
     (e: 'updateField', field: string, value: unknown): void;
     (e: 'updateStyle', prop: string, value: string): void;
     (e: 'updateStylesBatch', entries: Record<string, string>): void;
     (e: 'applyColumnProportions', ratios: number[]): void;
     (e: 'resetBreakpoint'): void;
+    (e: 'copyBreakpoint', fromBp: Breakpoint): void;
     (e: 'selectBlock', blockId: string): void;
     (e: 'updateAnchor', value: string): void;
     (e: 'updateInteraction', key: string, value: unknown): void;
@@ -38,6 +43,8 @@ const emit = defineEmits<{
     (e: 'replace'): void;
     (e: 'saveAsComponent'): void;
     (e: 'openDesignSystem'): void;
+    (e: 'openDiagnostics'): void;
+    (e: 'openStyleLibrary'): void;
     (e: 'applyRawJson', data: Record<string, unknown>): void;
     (e: 'copyBlock'): void;
     (e: 'pasteBlock'): void;
@@ -51,6 +58,17 @@ const isLinkedPreset = computed(() => Boolean(props.block.preset_id && props.blo
 const interactions = computed<Record<string, any>>(() => (props.block.data?.interactions as Record<string, any>) ?? {});
 
 const jsonError = ref('');
+const newGlobalClass = ref('');
+const attachedClasses = computed<string[]>(() =>
+    Array.isArray(props.block.data?.style_classes) ? (props.block.data.style_classes as string[]) : [],
+);
+
+function addGlobalClass(): void {
+    const slug = newGlobalClass.value.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-|-$/g, '');
+    if (!slug) return;
+    emit('attachClass', slug);
+    newGlobalClass.value = '';
+}
 
 function onRawJsonChange(event: Event): void {
     try {
@@ -108,23 +126,33 @@ function onRawJsonChange(event: Event): void {
             </div>
         </div>
 
-        <!-- Segmented Tab Bar: General | Layout | Style | Interactions -->
-        <div class="grid grid-cols-4 rounded-lg bg-gray-100 dark:bg-gray-800" style="padding: 0.25rem; gap: 0.25rem;">
+        <!-- Segmented Tab Bar: Content | Layout | Style | Motion | Adv -->
+        <div
+            data-inspector-tabs="true"
+            class="rounded-lg bg-gray-100 p-0.5 dark:bg-gray-800"
+            style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px;"
+        >
             <button
-                v-for="tab in (['general', 'layout', 'style', 'interactions'] as const)"
-                :key="tab"
+                v-for="tab in ([
+                    { id: 'general', label: 'Content' },
+                    { id: 'layout', label: 'Layout' },
+                    { id: 'style', label: 'Style' },
+                    { id: 'interactions', label: 'Motion' },
+                    { id: 'advanced', label: 'Adv' },
+                ] as const)"
+                :key="tab.id"
                 type="button"
-                @click="emit('update:activeTab', tab)"
-                :class="activeTab === tab ? 'bg-primary-600 text-white shadow-sm' : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'"
-                class="rounded-md text-[11px] font-semibold capitalize transition"
-                style="padding: 0.35rem 0.5rem;"
+                :data-inspector-tab="tab.id"
+                @click="emit('update:activeTab', tab.id)"
+                :class="activeTab === tab.id ? 'bg-white text-primary-600 shadow-sm dark:bg-gray-900 dark:text-primary-400' : 'text-gray-600 hover:text-gray-900 dark:text-gray-300 dark:hover:text-white'"
+                class="rounded-md px-1 py-1.5 text-[10px] font-semibold transition"
             >
-                {{ tab }}
+                {{ tab.label }}
             </button>
         </div>
 
         <!-- Scrollable Tab Body -->
-        <div style="flex: 1; max-height: 58vh; overflow-y: auto; display: flex; flex-direction: column; gap: 0.85rem; padding-right: 0.25rem;">
+        <div style="flex: 1; max-height: calc(100vh - 230px); overflow-y: auto; display: flex; flex-direction: column; gap: 0.75rem; padding-right: 0.25rem;">
             <!-- General Tab -->
             <template v-if="activeTab === 'general'">
                 <InspectorFieldRenderer
@@ -148,20 +176,8 @@ function onRawJsonChange(event: Event): void {
                 />
 
                 <p v-if="widget.inspector_fields.length === 0" class="text-xs text-gray-500">
-                    This block has no content fields — use the <strong>Style</strong> or <strong>Interactions</strong> tabs.
+                    This block has no content fields — use the <strong>Layout</strong>, <strong>Style</strong>, or <strong>Motion</strong> tabs.
                 </p>
-
-                <details class="rounded-lg border border-gray-200 dark:border-gray-700" style="padding: 0.65rem 0.75rem;">
-                    <summary class="cursor-pointer text-xs font-medium text-gray-500 dark:text-gray-400">Advanced settings (JSON)</summary>
-                    <textarea
-                        rows="6"
-                        :value="JSON.stringify(block.data, null, 2)"
-                        @change="onRawJsonChange"
-                        style="padding: 0.5rem; margin-top: 0.5rem;"
-                        class="w-full rounded-lg border border-gray-300 font-mono text-[10px] dark:border-gray-700 dark:bg-gray-800"
-                    ></textarea>
-                    <p v-if="jsonError" role="alert" class="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">{{ jsonError }}</p>
-                </details>
             </template>
 
             <!-- Unified Layout Tab -->
@@ -194,10 +210,92 @@ function onRawJsonChange(event: Event): void {
                 @attach-class="emit('attachClass', $event)"
                 @detach-class="emit('detachClass', $event)"
                 @open-design-system="emit('openDesignSystem')"
+                @open-diagnostics="emit('openDiagnostics')"
+                @open-style-library="emit('openStyleLibrary')"
+                @copy-breakpoint="emit('copyBreakpoint', $event)"
             />
 
-            <!-- Interactions & Guardrails Tab -->
+            <!-- Advanced Tab (Global Classes, Custom CSS, Cascade/Computed Inspector, Raw JSON) -->
+            <div v-else-if="activeTab === 'advanced'" data-advanced-tab-panel="true" class="space-y-3 text-xs">
+                <div class="rounded-lg border border-gray-200 p-2.5 dark:border-gray-700">
+                    <div class="mb-1.5 text-[11px] font-semibold text-gray-800 dark:text-gray-100">Global CSS Classes</div>
+                    <div v-if="attachedClasses.length > 0" class="mb-2 flex flex-wrap gap-1">
+                        <span
+                            v-for="slug in attachedClasses"
+                            :key="slug"
+                            class="inline-flex items-center gap-1 rounded-full bg-primary-600/10 px-2 py-0.5 text-[10px] font-semibold text-primary-700 dark:text-primary-300"
+                        >
+                            .{{ slug }}
+                            <button type="button" @click="emit('detachClass', slug)" class="hover:text-red-500">&times;</button>
+                        </span>
+                    </div>
+                    <div class="flex gap-1">
+                        <input
+                            v-model="newGlobalClass"
+                            list="cms-adv-client-first-classes"
+                            type="text"
+                            placeholder="Attach class (e.g. button-primary)…"
+                            @keyup.enter="addGlobalClass"
+                            class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800"
+                        />
+                        <datalist id="cms-adv-client-first-classes">
+                            <option v-for="cls in CLIENT_FIRST_SUGGESTIONS" :key="cls" :value="cls" />
+                        </datalist>
+                        <button type="button" @click="addGlobalClass" class="shrink-0 rounded bg-primary-600 px-2 py-1 text-[10px] font-semibold text-white">+</button>
+                    </div>
+                </div>
+
+                <div v-if="canManageCustomCode" class="rounded-lg border border-gray-200 p-2.5 dark:border-gray-700">
+                    <div class="mb-1.5 text-[11px] font-semibold text-gray-800 dark:text-gray-100">Custom CSS (Scoped)</div>
+                    <textarea
+                        rows="3"
+                        data-advanced-custom-css="true"
+                        :value="String(block.data?.custom_css ?? '')"
+                        @change="emit('updateField', 'custom_css', ($event.target as HTMLTextAreaElement).value)"
+                        placeholder="border: 1px solid #e2e8f0;"
+                        class="w-full rounded border border-gray-300 px-2 py-1 font-mono text-[11px] dark:border-gray-700 dark:bg-gray-800"
+                    ></textarea>
+                </div>
+
+                <details
+                    class="rounded-lg border border-gray-200 bg-gray-50/70 p-2.5 dark:border-gray-700 dark:bg-gray-900/40"
+                    data-css-inspector-section="true"
+                >
+                    <summary class="cursor-pointer select-none text-[11px] font-semibold text-gray-800 dark:text-gray-100">
+                        CSS Cascade &amp; Computed Inspector
+                    </summary>
+                    <div class="mt-2.5">
+                        <ComputedStylesPanel
+                            :block="block"
+                            :breakpoint="breakpoint"
+                            :style-state="styleState"
+                            :canvas-frame="canvasFrame ?? null"
+                        />
+                    </div>
+                </details>
+
+                <details class="rounded-lg border border-gray-200 p-2.5 dark:border-gray-700">
+                    <summary class="cursor-pointer text-[11px] font-semibold text-gray-600 dark:text-gray-300">Raw Block JSON</summary>
+                    <textarea
+                        rows="6"
+                        :value="JSON.stringify(block.data, null, 2)"
+                        @change="onRawJsonChange"
+                        class="mt-2 w-full rounded-lg border border-gray-300 p-2 font-mono text-[10px] dark:border-gray-700 dark:bg-gray-800"
+                    ></textarea>
+                    <p v-if="jsonError" role="alert" class="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">{{ jsonError }}</p>
+                </details>
+            </div>
+
+            <!-- Motion & Interactions Tab -->
             <template v-else>
+                <AnimationPanel
+                    :style-obj="(block.data?.style as Record<string, any>) ?? {}"
+                    :breakpoint="breakpoint"
+                    :style-state="styleState"
+                    :read-only="readOnly"
+                    @update-style="(p, v) => emit('updateStyle', p, v)"
+                    @update-styles-batch="(entries) => emit('updateStylesBatch', entries)"
+                />
                 <div style="display: flex; flex-direction: column; gap: 0.35rem;">
                     <label class="text-[11px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">HTML Anchor (id)</label>
                     <input

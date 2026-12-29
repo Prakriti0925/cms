@@ -1,10 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { ALL_FONT_WEIGHTS, FONT_LIBRARY, isNativeFontWeight, nearestNativeWeight, resolveFontDefinition } from './fonts';
-import { CLIENT_FIRST_SUGGESTIONS, VISUAL_STYLE_PRESETS, type StylePreset } from './stylePresets';
-import StyleGradientEditor from './StyleGradientEditor.vue';
+import { CLIENT_FIRST_SUGGESTIONS } from './stylePresets';
+import StyleBackgroundEditor from './StyleBackgroundEditor.vue';
+import StyleTypographyEditor from './StyleTypographyEditor.vue';
 import StyleShadowEditor from './StyleShadowEditor.vue';
+import StyleEffectsPanel from './StyleEffectsPanel.vue';
 import StyleSpacingBox from './StyleSpacingBox.vue';
+import { compareBreakpointStyles } from './responsiveStyle';
+import { analyzeResponsiveBlock } from './responsiveDiagnostics';
 import type { BlockNode, Breakpoint, StyleState } from './types';
 
 const props = defineProps<{
@@ -22,22 +26,20 @@ const emit = defineEmits<{
     (e: 'attachClass', slug: string): void;
     (e: 'detachClass', slug: string): void;
     (e: 'openDesignSystem'): void;
+    (e: 'openDiagnostics'): void;
+    (e: 'openStyleLibrary'): void;
+    (e: 'copyBreakpoint', fromBp: Breakpoint): void;
 }>();
 
-const newClass = ref('');
-const presetQuery = ref('');
-const mode = ref<'simple' | 'advanced'>('simple');
-
-const filteredPresets = computed(() => {
-    const q = presetQuery.value.trim().toLowerCase();
-    if (!q) return VISUAL_STYLE_PRESETS;
-    return VISUAL_STYLE_PRESETS.filter(
-        (p) =>
-            p.label.toLowerCase().includes(q)
-            || p.category.toLowerCase().includes(q)
-            || p.collection.toLowerCase().includes(q),
-    );
+const showBreakpointCompare = ref(false);
+const comparisonRows = computed(() => compareBreakpointStyles(styleMap.value, props.styleState));
+const responsiveIssues = computed(() => {
+    const vpWidth = props.breakpoint === 'mobile' ? 390 : props.breakpoint === 'tablet' ? 768 : 1440;
+    return analyzeResponsiveBlock(props.block, vpWidth, props.breakpoint);
 });
+
+const newClass = ref('');
+const mode = ref<'simple' | 'advanced'>('simple');
 
 const textSizes = [
     { label: 'Small', value: '0.875rem' },
@@ -191,11 +193,6 @@ function onFontFamilyChange(newFamily: string): void {
     }
 }
 
-function applyStylePreset(preset: StylePreset): void {
-    for (const [prop, value] of Object.entries(preset.styles)) {
-        setProp(prop, value);
-    }
-}
 
 function setProp(prop: string, value: string): void {
     emit('updateStyle', prop, value);
@@ -236,15 +233,36 @@ function swatchActive(prop: string, hex: string): boolean {
                 >
                     Reset
                 </button>
+                <button
+                    v-if="breakpoint !== 'base'"
+                    type="button"
+                    data-copy-from-desktop="true"
+                    @click="emit('copyBreakpoint', 'base')"
+                    class="text-[10px] font-medium text-primary-600 underline-offset-2 hover:underline dark:text-primary-400"
+                    title="Copy Desktop (base) styles to this breakpoint"
+                >
+                    Copy Base
+                </button>
+                <button
+                    v-if="comparisonRows.length > 0"
+                    type="button"
+                    data-responsive-compare-toggle="true"
+                    @click="showBreakpointCompare = !showBreakpointCompare"
+                    class="text-[10px] font-medium text-gray-500 underline-offset-2 hover:text-gray-800 hover:underline dark:text-gray-400"
+                    title="Compare styles across Desktop, Tablet, and Mobile"
+                >
+                    {{ showBreakpointCompare ? 'Hide Compare' : 'Compare' }}
+                </button>
             </div>
             <div class="flex items-center gap-1.5">
                 <button
                     type="button"
-                    @click="emit('openDesignSystem')"
+                    data-open-style-library="true"
+                    @click="emit('openStyleLibrary')"
                     class="whitespace-nowrap rounded-md border border-gray-300 px-2 py-1 text-[10px] font-semibold text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
-                    title="Open Global Design System Manager"
+                    title="Open Style Presets Library"
                 >
-                    Tokens
+                    Style Presets
                 </button>
                 <div class="inline-flex shrink-0 rounded-lg bg-gray-200/70 p-0.5 dark:bg-gray-900">
                 <button
@@ -264,6 +282,61 @@ function swatchActive(prop: string, hex: string): boolean {
                     Advanced
                 </button>
                 </div>
+            </div>
+        </div>
+
+        <!-- Phase 8: Breakpoint Comparison Table -->
+        <div
+            v-if="showBreakpointCompare && comparisonRows.length > 0"
+            data-responsive-compare-table="true"
+            class="rounded-lg border border-gray-200 bg-white p-2 text-[10px] dark:border-gray-700 dark:bg-gray-900/60"
+        >
+            <div class="mb-1 flex items-center justify-between font-semibold text-gray-600 dark:text-gray-300">
+                <span>Breakpoint Comparison ({{ styleState }})</span>
+            </div>
+            <div class="max-h-40 space-y-1 overflow-y-auto">
+                <div
+                    v-for="row in comparisonRows"
+                    :key="row.prop"
+                    class="grid grid-cols-[1.2fr_1fr_1fr_1fr] items-center gap-1 border-t border-gray-100 pt-1 dark:border-gray-800"
+                >
+                    <span class="truncate font-mono text-[9px] text-gray-500">{{ row.prop }}</span>
+                    <span class="truncate" :class="row.base.source === 'own' ? 'font-semibold text-gray-900 dark:text-gray-100' : 'text-gray-400'">
+                        {{ row.base.value || '—' }}
+                    </span>
+                    <span class="truncate" :class="row.tablet.source === 'own' ? 'font-semibold text-primary-600 dark:text-primary-400' : 'text-gray-400'">
+                        {{ row.tablet.value || '—' }}
+                    </span>
+                    <span class="truncate" :class="row.mobile.source === 'own' ? 'font-semibold text-amber-600 dark:text-amber-400' : 'text-gray-400'">
+                        {{ row.mobile.value || '—' }}
+                    </span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Phase 8: Responsive Diagnostics -->
+        <div
+            v-if="responsiveIssues.length > 0"
+            data-responsive-diagnostics="true"
+            class="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50/70 p-2 text-[10px] dark:border-amber-800/60 dark:bg-amber-950/30"
+        >
+            <div class="font-semibold text-amber-800 dark:text-amber-300">
+                Responsive Diagnostics ({{ responsiveIssues.length }})
+            </div>
+            <div v-for="issue in responsiveIssues" :key="issue.id" class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                    <p class="font-medium text-amber-900 dark:text-amber-200">{{ issue.message }}</p>
+                    <p class="text-[9px] text-amber-700/80 dark:text-amber-400/80">{{ issue.recommendation }}</p>
+                </div>
+                <button
+                    v-if="issue.safeFix"
+                    type="button"
+                    :data-responsive-fix="issue.id"
+                    @click="setStyle(issue.safeFix.prop, issue.safeFix.value)"
+                    class="shrink-0 rounded bg-amber-600 px-1.5 py-0.5 text-[9px] font-semibold text-white hover:bg-amber-500"
+                >
+                    {{ issue.safeFix.label }}
+                </button>
             </div>
         </div>
 
@@ -497,140 +570,8 @@ function swatchActive(prop: string, hex: string): boolean {
                 </div>
             </div>
 
-            <!-- Visual Style Presets -->
-            <details class="rounded border border-gray-200 p-2 dark:border-gray-700">
-                <summary class="cursor-pointer font-semibold">Style Presets ({{ VISUAL_STYLE_PRESETS.length }})</summary>
-                <div class="mt-2 space-y-2">
-                    <input
-                        v-model="presetQuery"
-                        type="search"
-                        placeholder="Search presets (SaaS, Card, Hero)…"
-                        aria-label="Search style presets"
-                        class="w-full rounded border border-gray-300 px-2 py-1 text-[10px] dark:border-gray-700 dark:bg-gray-800"
-                    />
-                    <div class="grid grid-cols-2 gap-1.5">
-                        <button
-                            v-for="preset in filteredPresets"
-                            :key="preset.id"
-                            type="button"
-                            :title="preset.description"
-                            @click="applyStylePreset(preset)"
-                            class="rounded-md border border-gray-200 p-1.5 text-left text-[10px] transition hover:border-primary-500 dark:border-gray-700 dark:hover:bg-gray-800"
-                        >
-                            <div
-                                class="mb-1 flex h-6 items-center justify-center rounded text-[9px] font-bold"
-                                :style="{ background: preset.previewBg, color: preset.previewFg }"
-                            >
-                                Aa
-                            </div>
-                            <div class="truncate font-semibold text-gray-800 dark:text-gray-100">{{ preset.label }}</div>
-                            <div class="truncate text-[9px] text-gray-400">{{ preset.collection }} · {{ preset.category }}</div>
-                        </button>
-                    </div>
-                </div>
-            </details>
-
-            <!-- 1. Layout -->
+            <!-- Typography -->
             <details open class="rounded border border-gray-200 p-2 dark:border-gray-700">
-                <summary class="cursor-pointer font-semibold">Layout</summary>
-                <div class="mt-2 space-y-2">
-                    <div class="grid grid-cols-4 gap-1">
-                        <button
-                            v-for="d in ['block', 'flex', 'grid', 'none']"
-                            :key="d"
-                            type="button"
-                            @click="setProp('display', d)"
-                            :class="val('display') === d ? 'border-primary-600 bg-primary-600 font-semibold text-white' : 'border-gray-200 dark:border-gray-700'"
-                            class="rounded border py-1 text-center text-[10px] capitalize"
-                        >{{ d }}</button>
-                    </div>
-                    <div v-if="val('display') === 'flex' || val('display') === 'inline-flex' || val('display') === 'grid' || val('display') === 'inline-grid'" class="grid grid-cols-2 gap-1.5">
-                        <input type="text" :value="val('gap')" @change="setProp('gap', ($event.target as HTMLInputElement).value)" placeholder="Gap (1rem)" class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800" />
-                        <select v-if="val('display') === 'flex' || val('display') === 'inline-flex'" :value="val('flex_direction')" @change="setProp('flex_direction', ($event.target as HTMLSelectElement).value)" class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800">
-                            <option value="">Direction</option>
-                            <option value="row">Row</option>
-                            <option value="column">Column</option>
-                        </select>
-                        <select :value="val('justify_content')" @change="setProp('justify_content', ($event.target as HTMLSelectElement).value)" class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800">
-                            <option value="">Justify</option>
-                            <option value="flex-start">Start</option>
-                            <option value="center">Center</option>
-                            <option value="flex-end">End</option>
-                            <option value="space-between">Space Between</option>
-                        </select>
-                        <select :value="val('align_items')" @change="setProp('align_items', ($event.target as HTMLSelectElement).value)" class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800">
-                            <option value="">Align</option>
-                            <option value="stretch">Stretch</option>
-                            <option value="flex-start">Start</option>
-                            <option value="center">Center</option>
-                            <option value="flex-end">End</option>
-                        </select>
-                    </div>
-                    <div v-if="val('display') === 'grid' || val('display') === 'inline-grid'" class="grid grid-cols-1 gap-1.5">
-                        <input type="text" :value="val('grid_columns')" @change="setProp('grid_columns', ($event.target as HTMLInputElement).value)" placeholder="Grid cols (repeat(3, minmax(0, 1fr)))" class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800" />
-                        <input type="text" :value="val('grid_rows')" @change="setProp('grid_rows', ($event.target as HTMLInputElement).value)" placeholder="Grid rows (repeat(2, auto))" class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800" />
-                    </div>
-                </div>
-            </details>
-
-            <!-- 2. Spacing -->
-            <details class="rounded border border-gray-200 p-2 dark:border-gray-700">
-                <summary class="cursor-pointer font-semibold">Spacing</summary>
-                <div class="mt-2 space-y-2">
-                    <div class="flex items-center gap-1.5">
-                        <select
-                            :value="isTokenRef('padding') ? val('padding') : ''"
-                            @change="setProp('padding', ($event.target as HTMLSelectElement).value)"
-                            aria-label="Global padding token"
-                            class="min-w-0 flex-1 rounded border border-gray-300 px-2 py-1 text-[10px] dark:border-gray-700 dark:bg-gray-800"
-                        >
-                            <option value="">Padding token…</option>
-                            <option v-for="t in spacingTokens" :key="t.cssVar" :value="t.cssVar">{{ t.label }} ({{ t.cssVar }})</option>
-                        </select>
-                        <button v-if="isTokenRef('padding')" type="button" @click="detachToken('padding', '16px')" class="shrink-0 text-[10px] font-medium text-amber-600 hover:underline">Detach</button>
-                    </div>
-                    <StyleSpacingBox
-                        :get-val="val"
-                        :has-explicit="hasExplicit"
-                        @update-style="setProp"
-                    />
-                </div>
-            </details>
-
-            <!-- 3. Size -->
-            <details class="rounded border border-gray-200 p-2 dark:border-gray-700">
-                <summary class="cursor-pointer font-semibold">Size</summary>
-                <div class="mt-2 grid grid-cols-2 gap-1.5">
-                    <input type="text" :value="val('width')" @change="setProp('width', ($event.target as HTMLInputElement).value)" placeholder="Width (100%)" class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800" />
-                    <input type="text" :value="val('height')" @change="setProp('height', ($event.target as HTMLInputElement).value)" placeholder="Height (auto)" class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800" />
-                    <input type="text" :value="val('min_width')" @change="setProp('min_width', ($event.target as HTMLInputElement).value)" placeholder="Min width" class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800" />
-                    <select :value="val('overflow')" @change="setProp('overflow', ($event.target as HTMLSelectElement).value)" class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800">
-                        <option value="">Overflow</option>
-                        <option value="visible">Visible</option>
-                        <option value="hidden">Hidden</option>
-                        <option value="auto">Auto</option>
-                    </select>
-                </div>
-            </details>
-
-            <!-- 4. Position -->
-            <details class="rounded border border-gray-200 p-2 dark:border-gray-700">
-                <summary class="cursor-pointer font-semibold">Position</summary>
-                <div class="mt-2 grid grid-cols-2 gap-1.5">
-                    <select :value="val('position')" @change="setProp('position', ($event.target as HTMLSelectElement).value)" class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800">
-                        <option value="">Position</option>
-                        <option value="static">Static</option>
-                        <option value="relative">Relative</option>
-                        <option value="absolute">Absolute</option>
-                        <option value="fixed">Fixed</option>
-                        <option value="sticky">Sticky</option>
-                    </select>
-                    <input type="number" :value="val('z_index')" @change="setProp('z_index', ($event.target as HTMLInputElement).value)" placeholder="z-index" class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800" />
-                </div>
-            </details>
-
-            <!-- 5. Typography -->
-            <details class="rounded border border-gray-200 p-2 dark:border-gray-700">
                 <summary class="cursor-pointer font-semibold">Typography</summary>
                 <div class="mt-2 space-y-2">
                     <select
@@ -667,6 +608,21 @@ function swatchActive(prop: string, hex: string): boolean {
                             <option value="line-through">Line-through</option>
                         </select>
                     </div>
+                    <StyleTypographyEditor
+                        :font-style="val('font_style')"
+                        :font-stretch="val('font_stretch')"
+                        :font-optical-sizing="val('font_optical_sizing')"
+                        :text-decoration-color="val('text_decoration_color')"
+                        :text-decoration-thickness="val('text_decoration_thickness')"
+                        :text-underline-offset="val('text_underline_offset')"
+                        :text-indent="val('text_indent')"
+                        :word-break="val('word_break')"
+                        :overflow-wrap="val('overflow_wrap')"
+                        :text-overflow="val('text_overflow')"
+                        :vertical-align="val('vertical_align')"
+                        :text-shadow="val('text_shadow')"
+                        @update-style="(p, v) => setProp(p, v)"
+                    />
                     <!-- Live Typography Preview -->
                     <div class="rounded border border-gray-200 bg-gray-50 px-2 py-1.5 dark:border-gray-700 dark:bg-gray-800/60">
                         <div class="flex items-center justify-between text-[9px] text-gray-500">
@@ -739,7 +695,14 @@ function swatchActive(prop: string, hex: string): boolean {
                         <button v-if="isTokenRef('background')" type="button" @click="detachToken('background', '#ffffff')" class="shrink-0 text-[10px] font-medium text-amber-600 hover:underline">Detach</button>
                     </div>
                     <input type="text" :value="val('background')" @change="setProp('background', ($event.target as HTMLInputElement).value)" placeholder="Background (#ffffff)" class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800" />
-                    <StyleGradientEditor :model-value="val('bg_gradient')" @update:model-value="setProp('bg_gradient', $event)" />
+                    <StyleBackgroundEditor
+                        :model-value="val('bg_gradient')"
+                        :background-clip="val('background_clip')"
+                        :background-origin="val('background_origin')"
+                        :background-blend-mode="val('background_blend_mode')"
+                        @update:model-value="setProp('bg_gradient', $event)"
+                        @update-style="(p, v) => setProp(p, v)"
+                    />
                     <div class="flex items-center gap-1.5">
                         <select
                             :value="isTokenRef('box_shadow') ? val('box_shadow') : ''"
@@ -753,6 +716,20 @@ function swatchActive(prop: string, hex: string): boolean {
                         <button v-if="isTokenRef('box_shadow')" type="button" @click="detachToken('box_shadow', 'md')" class="shrink-0 text-[10px] font-medium text-amber-600 hover:underline">Detach</button>
                     </div>
                     <StyleShadowEditor :model-value="val('box_shadow')" @update:model-value="setProp('box_shadow', $event)" />
+                    <StyleEffectsPanel
+                        :filter-value="val('filter')"
+                        :backdrop-filter-value="val('backdrop_filter')"
+                        :text-shadow-value="val('text_shadow')"
+                        :outline-width-value="val('outline_width')"
+                        :outline-style-value="val('outline_style')"
+                        :outline-color-value="val('outline_color')"
+                        :outline-offset-value="val('outline_offset')"
+                        :mix-blend-mode-value="val('mix_blend_mode')"
+                        :bg-blend-mode-value="val('background_blend_mode')"
+                        :clip-path-value="val('clip_path')"
+                        @update-style="(p, v) => setProp(p, v)"
+                        @update-styles-batch="(entries) => { for (const [k, v] of Object.entries(entries)) setProp(k, v); }"
+                    />
                     <div class="grid grid-cols-2 gap-1.5">
                         <select :value="val('bg_size')" @change="setProp('bg_size', ($event.target as HTMLSelectElement).value)" class="w-full rounded border border-gray-300 px-2 py-1 text-[11px] dark:border-gray-700 dark:bg-gray-800">
                             <option value="">BG Size</option>
@@ -810,18 +787,6 @@ function swatchActive(prop: string, hex: string): boolean {
                         <option value="all 300ms ease">300ms</option>
                     </select>
                 </div>
-            </details>
-
-            <!-- 9. Custom CSS (Admin Only) -->
-            <details v-if="canManageCustomCode" class="rounded border border-gray-200 p-2 dark:border-gray-700">
-                <summary class="cursor-pointer font-semibold">Custom CSS (Scoped)</summary>
-                <textarea
-                    rows="3"
-                    :value="String(block.data?.custom_css ?? '')"
-                    @change="emit('updateCustomCss', ($event.target as HTMLTextAreaElement).value)"
-                    placeholder="border: 1px solid #e2e8f0;"
-                    class="mt-2 w-full rounded border border-gray-300 px-2 py-1 font-mono text-[11px] dark:border-gray-700 dark:bg-gray-800"
-                ></textarea>
             </details>
         </div>
     </div>

@@ -4,6 +4,7 @@ import type { BlockNode, Breakpoint, StyleState } from './types';
 import { resolveStyleValue } from './responsiveStyle';
 import { analyzeBlockLayout, analyzePageLayout } from './layoutDiagnostics';
 import { adjustRepeatTrackCount } from './gridHelpers';
+import StyleGridTrackEditor from './StyleGridTrackEditor.vue';
 import {
     extractRotationFromTransform,
     mergeRotationIntoTransform,
@@ -164,7 +165,7 @@ function canReset(prop: string): boolean {
                     <span>{{ openSections.display ? '▾' : '▸' }}</span>
                 </span>
             </button>
-            <div v-if="openSections.display" class="mt-2 grid grid-cols-5 gap-1">
+            <div v-if="openSections.display" class="mt-2" style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px;">
                 <button
                     v-for="opt in displayOptions"
                     :key="opt.value"
@@ -290,6 +291,19 @@ function canReset(prop: string): boolean {
             </button>
             <div v-if="openSections.structure" class="mt-2 space-y-2">
                 <div v-if="isGrid" class="space-y-1.5">
+                    <StyleGridTrackEditor
+                        :grid-columns="res('grid_columns').value"
+                        :grid-rows="res('grid_rows').value"
+                        :grid-auto-flow="res('grid_auto_flow').value"
+                        :grid-auto-columns="res('grid_auto_columns').value"
+                        :grid-auto-rows="res('grid_auto_rows').value"
+                        :grid-template-areas="res('grid_template_areas').value"
+                        :justify-items="res('justify_items').value"
+                        :place-items="res('place_items').value"
+                        :place-content="res('place_content').value"
+                        :read-only="readOnly"
+                        @update-style="(p, v) => emit('updateStyle', p, v)"
+                    />
                     <div class="flex items-center justify-between">
                         <span class="text-[10px] text-gray-500">Tracks {{ badgeText('grid_columns') }}</span>
                         <div class="flex items-center gap-1">
@@ -481,7 +495,7 @@ function canReset(prop: string): boolean {
                 </span>
             </button>
             <div v-if="openSections.positioning" class="mt-2 space-y-2">
-                <div class="grid grid-cols-5 gap-1">
+                <div style="display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px;">
                     <button
                         v-for="pos in (['static', 'relative', 'absolute', 'sticky', 'fixed'] as const)"
                         :key="pos"

@@ -1,0 +1,116 @@
+/* Unified SaaS Visual Design Language for CMS Page Builder (Webflow / Framer inspired) */
+#cms-vue-builder-root {
+    --b-accent: #4f46e5;
+    --b-accent-ring: rgba(79, 70, 229, 0.22);
+    --b-border: #e2e8f0;
+    --b-surface: #ffffff;
+    --b-surface-subtle: #f8fafc;
+    --b-radius-control: 0.45rem;
+    --b-radius-panel: 0.85rem;
+    --b-shadow-panel: 0 1px 2px rgba(15, 23, 42, 0.04), 0 4px 12px rgba(15, 23, 42, 0.04);
+    --b-shadow-modal: 0 20px 50px -12px rgba(15, 23, 42, 0.28);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+}
+
+/* Override any harsh host admin border on builder panels & toolbar buttons */
+#cms-vue-builder-root header,
+#cms-vue-builder-root aside,
+#cms-vue-builder-root section {
+    border-color: var(--b-border) !important;
+    box-shadow: var(--b-shadow-panel);
+}
+
+#cms-vue-builder-root header button,
+#cms-vue-builder-root header div.border {
+    border-color: var(--b-border) !important;
+}
+
+/* Clean solid recessed studio canvas backdrop (no dot pattern) */
+#cms-vue-builder-root section > div:last-child {
+    background-color: #f8fafc;
+}
+
+.dark #cms-vue-builder-root section > div:last-child {
+    background-color: #0b1120;
+}
+
+.dark #cms-vue-builder-root {
+    --b-border: #334155;
+    --b-surface: #0f172a;
+    --b-surface-subtle: #1e293b;
+}
+
+/* Standardized Inputs, Selects & Textareas */
+#cms-vue-builder-root input[type="text"],
+#cms-vue-builder-root input[type="search"],
+#cms-vue-builder-root input[type="number"],
+#cms-vue-builder-root input[type="url"],
+#cms-vue-builder-root select,
+#cms-vue-builder-root textarea {
+    border-radius: var(--b-radius-control);
+    transition: border-color 120ms ease, box-shadow 120ms ease, background-color 120ms ease;
+}
+
+#cms-vue-builder-root input:focus-visible,
+#cms-vue-builder-root select:focus-visible,
+#cms-vue-builder-root textarea:focus-visible,
+#cms-vue-builder-root button:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--b-accent-ring);
+}
+
+/* Refined Accordion Sections */
+#cms-vue-builder-root details {
+    border-radius: 0.6rem;
+    transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+#cms-vue-builder-root details > summary {
+    list-style: none;
+    user-select: none;
+    transition: color 120ms ease;
+}
+
+#cms-vue-builder-root details > summary::-webkit-details-marker {
+    display: none;
+}
+
+/* Unified Modal Backdrop & Elevation */
+#cms-vue-builder-root [role="dialog"] {
+    backdrop-filter: blur(4px);
+}
+
+#cms-vue-builder-root [role="dialog"] > div {
+    box-shadow: var(--b-shadow-modal);
+}
+
+/* Unobtrusive Thin Scrollbars inside Builder Panels */
+#cms-vue-builder-root aside ::-webkit-scrollbar,
+#cms-vue-builder-root [role="dialog"] ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+#cms-vue-builder-root aside ::-webkit-scrollbar-thumb,
+#cms-vue-builder-root [role="dialog"] ::-webkit-scrollbar-thumb {
+    background: rgba(148, 163, 184, 0.45);
+    border-radius: 9999px;
+}
+
+#cms-vue-builder-root aside ::-webkit-scrollbar-thumb:hover,
+#cms-vue-builder-root [role="dialog"] ::-webkit-scrollbar-thumb:hover {
+    background: rgba(100, 116, 139, 0.65);
+}
+
+/* WCAG 2.2 AA Reduced Motion Support */
+@media (prefers-reduced-motion: reduce) {
+    #cms-vue-builder-root *,
+    #cms-vue-builder-root *::before,
+    #cms-vue-builder-root *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

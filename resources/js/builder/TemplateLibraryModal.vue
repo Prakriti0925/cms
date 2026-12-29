@@ -150,7 +150,7 @@ function blockSummary(template: ProTemplateDefinition): string[] {
                         :data-section-cat="cat"
                         @click="selectedSectionCategory = cat"
                         :class="selectedSectionCategory === cat
-                            ? 'bg-indigo-600 text-white'
+                            ? 'bg-primary-600 text-white'
                             : 'bg-white text-gray-600 hover:bg-gray-100 dark:bg-gray-900 dark:text-gray-300'"
                         class="rounded-full border border-gray-200 px-2.5 py-0.5 text-[11px] font-semibold dark:border-gray-700"
                     >

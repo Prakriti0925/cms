@@ -7,6 +7,8 @@ import { focusFirstIn, trapFocusKeydown } from './focusTrap';
 import OutlineTree from './OutlineTree.vue';
 import ComponentLibraryPanel, { type ReusableComponentItem } from './ComponentLibraryPanel.vue';
 import DesignSystemPanel, { type DesignTokens } from './DesignSystemPanel.vue';
+import DiagnosticsDashboard from './DiagnosticsDashboard.vue';
+import StyleLibraryModal from './StyleLibraryModal.vue';
 import PageSettingsPanel from './PageSettingsPanel.vue';
 import TemplateLibraryModal from './TemplateLibraryModal.vue';
 import WidgetLibrary from './WidgetLibrary.vue';
@@ -90,6 +92,8 @@ async function deleteReusableComponent(item: ReusableComponentItem): Promise<voi
     }
 }
 const designSystemModalOpen = ref(false);
+const diagnosticsModalOpen = ref(false);
+const styleLibraryModalOpen = ref(false);
 const designTokensLoaded = ref(false);
 const designTokensDirty = ref(false);
 const designTokensSaving = ref(false);
@@ -174,7 +178,7 @@ const selectedCategory = ref('all');
 const draggingType = ref<string | null>(null);
 const outlineDragId = ref<string | null>(null);
 const outlineDragOverId = ref<string | null>(null);
-const outlineDragOverMode = ref<'before' | 'inside' | null>(null);
+const outlineDragOverMode = ref<'before' | 'after' | 'inside' | null>(null);
 const libraryModalOpen = ref(false);
 
 function insertProTemplate(template: ProTemplateDefinition): void {
@@ -258,30 +262,21 @@ function onOutlineDragStart(event: DragEvent, blockId: string): void {
     }
 }
 
-function onOutlineDragOver(blockId: string, mode: 'before' | 'inside' = 'before'): void {
+function onOutlineDragOver(blockId: string, mode: 'before' | 'after' | 'inside' = 'before'): void {
     if (outlineDragId.value && outlineDragId.value !== blockId) {
         outlineDragOverId.value = blockId;
         outlineDragOverMode.value = mode;
     }
 }
 
-function onOutlineDrop(blockId: string, mode: 'before' | 'inside' = 'before'): void {
+function onOutlineDrop(blockId: string, mode: 'before' | 'after' | 'inside' = 'before'): void {
     const draggedId = outlineDragId.value;
     outlineDragId.value = null;
     outlineDragOverId.value = null;
     outlineDragOverMode.value = null;
 
     if (!draggedId || draggedId === blockId) return;
-
-    if (mode === 'inside') {
-        store.moveBlock(draggedId, 9999, blockId, 0);
-        return;
-    }
-
-    const targetLoc = findBlockLocation(state.document.blocks, blockId);
-    if (!targetLoc) return;
-    const parentId = targetLoc.parent ? targetLoc.parent.id : null;
-    store.moveBlock(draggedId, targetLoc.index, parentId, 0);
+    store.moveBlockRelative(draggedId, blockId, mode);
 }
 
 function onOutlineDropRoot(): void {
@@ -313,17 +308,29 @@ const filteredWidgets = computed(() => {
     );
 });
 
+const devicePresetId = ref<string>('desktop');
+const customViewportWidth = ref<number | null>(null);
+
+function handleSelectDevice(payload: { id: string; width: number; viewport: Viewport }): void {
+    devicePresetId.value = payload.id;
+    customViewportWidth.value = payload.id === 'desktop' ? null : payload.width;
+    state.viewport = payload.viewport;
+}
+
 const targetWidth = computed(() => {
+    if (customViewportWidth.value !== null) return customViewportWidth.value;
     if (state.viewport === 'mobile') return 390;
     if (state.viewport === 'tablet') return 768;
     return Math.max(320, Math.round(containerWidth.value));
 });
 const scaleFactor = computed(() =>
-    state.viewport === 'desktop' ? 1 : Math.min(1, Math.max(320, containerWidth.value) / targetWidth.value),
+    state.viewport === 'desktop' && customViewportWidth.value === null
+        ? 1
+        : Math.min(1, Math.max(320, containerWidth.value) / targetWidth.value),
 );
 const workspaceColumns = computed(() => {
     const columns: string[] = [];
-    if (state.leftDrawerOpen) columns.push(state.leftTab === 'inspector' ? '260px' : '200px');
+    if (state.leftDrawerOpen) columns.push(state.leftTab === 'inspector' ? '304px' : '220px');
     columns.push('minmax(0, 1fr)');
     return columns.join(' ');
 });
@@ -1407,6 +1414,25 @@ watch(sidebarRef, (el) => {
 });
 
 function handleGlobalKeyDown(event: KeyboardEvent): void {
+    // Phase 3 Accessibility: Escape closes the topmost open builder modal
+    if (event.key === 'Escape') {
+        if (styleLibraryModalOpen.value) {
+            event.preventDefault();
+            styleLibraryModalOpen.value = false;
+            return;
+        }
+        if (diagnosticsModalOpen.value) {
+            event.preventDefault();
+            diagnosticsModalOpen.value = false;
+            return;
+        }
+        if (designSystemModalOpen.value) {
+            event.preventDefault();
+            designSystemModalOpen.value = false;
+            return;
+        }
+    }
+
     const target = event.target as HTMLElement | null;
     if (
         target &&
@@ -1593,6 +1619,9 @@ onUnmounted(() => {
             @redo="store.redo()"
             @save-template="saveSelectedAsTemplate()"
             @open-history="openInspector('page')"
+            @open-templates="libraryModalOpen = true"
+            @open-design-system="openDesignSystemModal"
+            @open-diagnostics="diagnosticsModalOpen = true"
             @toggle-mode="state.mode = state.mode === 'edit' ? 'preview' : 'edit'"
             @toggle-save-menu="toggleSaveMenu($event)"
             @close-save-menu="saveMenuOpen = false"
@@ -1603,7 +1632,7 @@ onUnmounted(() => {
         <div v-if="recoverySnapshot" role="status" class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-300 bg-indigo-50 px-4 py-2 text-xs text-indigo-900 dark:border-indigo-700 dark:bg-indigo-950 dark:text-indigo-200">
             <span>An unsaved local draft from this browser is available.</span>
             <div class="flex items-center gap-2">
-                <button type="button" @click="restoreLocalRecovery()" class="rounded-lg bg-indigo-600 px-3 py-1 font-semibold text-white hover:bg-indigo-500">Restore</button>
+                <button type="button" @click="restoreLocalRecovery()" class="rounded-lg bg-primary-600 px-3 py-1 font-semibold text-white hover:bg-primary-500">Restore</button>
                 <button type="button" @click="clearLocalRecovery()" class="rounded-lg border border-indigo-300 px-3 py-1 font-semibold dark:border-indigo-700">Discard</button>
             </div>
         </div>
@@ -1633,18 +1662,20 @@ onUnmounted(() => {
         </div>
 
         <!-- Each side panel can be closed independently to widen the canvas. -->
-        <div :style="{ display: 'grid', gridTemplateColumns: workspaceColumns, gap: '0.75rem', alignItems: 'start', minHeight: '76vh' }">
-            <!-- Left WIDGETS Card -->
-            <aside v-if="state.leftDrawerOpen" ref="sidebarRef" class="rounded-2xl border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-900" style="padding: 1rem; min-height: 76vh;">
-                <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 0.75rem;">
-                    <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
-                        {{ state.leftTab === 'widgets' ? 'Widgets' : state.leftTab === 'outline' ? `Outline (${state.document.blocks.length})` : state.leftTab === 'components' ? `Components (${reusableComponents.length})` : 'Inspector' }}
-                    </span>
-                    <div style="display: flex; flex-wrap: wrap; gap: 0.35rem;">
-                        <button type="button" @click="state.leftTab = 'widgets'; state.inspectorOpen = false" :class="state.leftTab === 'widgets' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200'" class="min-h-[24px] whitespace-nowrap rounded px-2.5 py-1 text-[10px] font-semibold">Widgets</button>
-                        <button type="button" @click="state.leftTab = 'outline'; state.inspectorOpen = false" :class="state.leftTab === 'outline' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200'" class="min-h-[24px] whitespace-nowrap rounded px-2.5 py-1 text-[10px] font-semibold">Outline</button>
-                        <button type="button" @click="openComponentsTab" :class="state.leftTab === 'components' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200'" class="min-h-[24px] whitespace-nowrap rounded px-2.5 py-1 text-[10px] font-semibold">Components</button>
-                        <button type="button" @click="openInspector(rightPaneMode)" :class="state.leftTab === 'inspector' ? 'bg-primary-600 text-white' : 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-200'" class="min-h-[24px] whitespace-nowrap rounded px-2.5 py-1 text-[10px] font-semibold">Inspector</button>
+        <div :style="{ display: 'grid', gridTemplateColumns: workspaceColumns, gap: '0.75rem', alignItems: 'stretch', height: 'calc(100vh - 155px)', minHeight: '680px' }">
+            <!-- Left Sidebar Card -->
+            <aside v-if="state.leftDrawerOpen" ref="sidebarRef" class="rounded-2xl border border-gray-200/90 bg-white shadow-sm dark:border-gray-700/90 dark:bg-gray-900" style="padding: 0.85rem; height: 100%; display: flex; flex-direction: column; overflow-y: auto;">
+                <div class="mb-3 flex flex-col gap-2">
+                    <div class="flex items-center justify-between">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                            {{ state.leftTab === 'widgets' ? 'Widgets' : state.leftTab === 'outline' ? `Outline (${state.document.blocks.length})` : state.leftTab === 'components' ? `Components (${reusableComponents.length})` : 'Inspector' }}
+                        </span>
+                    </div>
+                    <div class="grid grid-cols-4 gap-0.5 rounded-lg bg-gray-100 p-0.5 dark:bg-gray-800" data-left-sidebar-tabs="true">
+                        <button type="button" data-left-tab="widgets" @click="state.leftTab = 'widgets'; state.inspectorOpen = false" :class="state.leftTab === 'widgets' ? 'bg-white text-primary-600 shadow-sm dark:bg-gray-900 dark:text-primary-400' : 'text-gray-600 hover:text-gray-900 dark:text-gray-300'" class="rounded-md px-1 py-1 text-[10px] font-semibold transition">Widgets</button>
+                        <button type="button" data-left-tab="outline" @click="state.leftTab = 'outline'; state.inspectorOpen = false" :class="state.leftTab === 'outline' ? 'bg-white text-primary-600 shadow-sm dark:bg-gray-900 dark:text-primary-400' : 'text-gray-600 hover:text-gray-900 dark:text-gray-300'" class="rounded-md px-1 py-1 text-[10px] font-semibold transition">Outline</button>
+                        <button type="button" data-left-tab="components" @click="openComponentsTab" :class="state.leftTab === 'components' ? 'bg-white text-primary-600 shadow-sm dark:bg-gray-900 dark:text-primary-400' : 'text-gray-600 hover:text-gray-900 dark:text-gray-300'" class="rounded-md px-1 py-1 text-[10px] font-semibold transition">Comps</button>
+                        <button type="button" data-left-tab="inspector" @click="openInspector(rightPaneMode)" :class="state.leftTab === 'inspector' ? 'bg-white text-primary-600 shadow-sm dark:bg-gray-900 dark:text-primary-400' : 'text-gray-600 hover:text-gray-900 dark:text-gray-300'" class="rounded-md px-1 py-1 text-[10px] font-semibold transition">Inspect</button>
                     </div>
                 </div>
 
@@ -1708,11 +1739,23 @@ onUnmounted(() => {
                     @refresh="loadReusableComponents"
                 />
                 <div v-else-if="state.leftTab === 'inspector'">
-                <div style="display: flex; align-items: center; justify-content: flex-end; margin-bottom: 0.75rem; padding-bottom: 0.6rem;" class="border-b border-gray-200 dark:border-gray-700">
-                    <div style="display: flex; gap: 0.25rem;">
-                        <button type="button" @click="rightPaneMode = 'page'" :style="rightPaneMode === 'page' ? 'background: #4f46e5; color: #fff;' : ''" class="rounded px-2 py-0.5 text-[10px] font-semibold">Page</button>
-                        <button type="button" @click="rightPaneMode = 'block'" :style="rightPaneMode === 'block' ? 'background: #4f46e5; color: #fff;' : ''" class="rounded px-2 py-0.5 text-[10px] font-semibold">Block</button>
-                    </div>
+                <div class="mb-2.5 grid grid-cols-2 gap-1 rounded-lg bg-gray-100 p-0.5 dark:bg-gray-800" data-inspector-scope-tabs="true">
+                    <button
+                        type="button"
+                        @click="rightPaneMode = 'page'"
+                        :class="rightPaneMode === 'page' ? 'bg-white text-primary-600 shadow-sm dark:bg-gray-900 dark:text-primary-400' : 'text-gray-600 hover:text-gray-900 dark:text-gray-300'"
+                        class="rounded-md px-2 py-1 text-[10px] font-semibold transition"
+                    >
+                        Page Settings
+                    </button>
+                    <button
+                        type="button"
+                        @click="rightPaneMode = 'block'"
+                        :class="rightPaneMode === 'block' ? 'bg-white text-primary-600 shadow-sm dark:bg-gray-900 dark:text-primary-400' : 'text-gray-600 hover:text-gray-900 dark:text-gray-300'"
+                        class="rounded-md px-2 py-1 text-[10px] font-semibold transition"
+                    >
+                        Selected Block
+                    </button>
                 </div>
 
                 <PageSettingsPanel
@@ -1732,6 +1775,7 @@ onUnmounted(() => {
                     :style-state="state.styleState"
                     :brand-swatches="state.bootstrap.brand_swatches"
                     :can-manage-custom-code="state.bootstrap.permissions.canManageCustomCode"
+                    :canvas-frame="canvasFrame"
                     :can-lock="state.bootstrap.permissions.canLock"
                     :media-upload-url="state.bootstrap.urls.media"
                     :csrf-token="csrfToken"
@@ -1744,6 +1788,7 @@ onUnmounted(() => {
                     @update-styles-batch="(entries) => store.updateStylesBatch(selectedBlock!.id, entries)"
                     @apply-column-proportions="(ratios) => store.applyColumnProportions(selectedBlock!.id, ratios)"
                     @reset-breakpoint="store.resetBreakpointStyles(selectedBlock!.id)"
+                    @copy-breakpoint="(fromBp) => store.copyBreakpointStyles(selectedBlock!.id, fromBp)"
                     @replace="replaceSearch = ''; replaceModal = { blockId: selectedBlock!.id, currentType: selectedBlock!.type }"
                     @save-as-component="openSaveComponentModal(selectedBlock!.id)"
                     @update-anchor="(v) => { selectedBlock!.anchor = v; store.pushHistory(); }"
@@ -1753,6 +1798,8 @@ onUnmounted(() => {
                     @detach-class="(slug) => { selectedBlock!.global_classes = (selectedBlock!.global_classes ?? []).filter((s) => s !== slug); store.pushHistory(); }"
                     @detach-instance="store.detachInstance(selectedBlock!.id)"
                     @open-design-system="openDesignSystemModal"
+                    @open-diagnostics="diagnosticsModalOpen = true"
+                    @open-style-library="styleLibraryModalOpen = true"
                     @apply-raw-json="(d) => { selectedBlock!.data = d; store.pushHistory(); }"
                     @copy-block="store.copyBlock(selectedBlock.id) && (state.statusMessage = 'Block copied')"
                     @paste-block="store.pasteBlock(selectedBlock.id) && (state.statusMessage = 'Block pasted')"
@@ -1775,11 +1822,12 @@ onUnmounted(() => {
                 :viewport="state.viewport"
                 :target-width="targetWidth"
                 :scale-factor="scaleFactor"
-                :sidebar-height="sidebarHeight"
                 :dragging-type="draggingType"
+                :device-preset-id="devicePresetId"
                 @iframe-load="onCanvasIframeLoad"
                 @canvas-drop="handleCanvasDrop"
                 @container-resize="containerWidth = $event"
+                @select-device="handleSelectDevice"
             />
 
 
@@ -1926,7 +1974,7 @@ onUnmounted(() => {
                         type="button"
                         :disabled="saveComponentModal.saving"
                         @click="submitSaveComponent()"
-                        class="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                        class="rounded-lg bg-primary-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary-500 disabled:opacity-50"
                     >
                         {{ saveComponentModal.saving ? 'Saving...' : 'Save Component' }}
                     </button>
@@ -1959,6 +2007,81 @@ onUnmounted(() => {
                 </div>
             </div>
         </div>
+        <!-- Design Style Presets Library Modal (Phase 11) -->
+        <div
+            v-if="styleLibraryModalOpen"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Design Style Presets Library"
+            @click.self="styleLibraryModalOpen = false"
+        >
+            <div class="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-700 dark:bg-gray-900">
+                <div class="flex items-center justify-between border-b border-gray-200 px-5 py-3.5 dark:border-gray-700">
+                    <div>
+                        <h2 class="text-sm font-bold text-gray-900 dark:text-white">Design Style Presets Library</h2>
+                        <p class="text-[11px] text-gray-500">Global, Component &amp; Local Reusable Style Presets</p>
+                    </div>
+                    <button
+                        type="button"
+                        @click="styleLibraryModalOpen = false"
+                        class="rounded-lg px-2.5 py-1 text-xs font-semibold text-gray-500 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+                    >
+                        Close
+                    </button>
+                </div>
+                <div class="flex-1 overflow-y-auto p-5">
+                    <StyleLibraryModal
+                        :selected-block="selectedBlock"
+                        :csrf-token="props.csrfToken"
+                        @apply-preset="({ preset, preserveLocal }) => {
+                            if (selectedBlock) {
+                                store.applyStylePreset(selectedBlock.id, preset, preserveLocal);
+                                state.statusMessage = `Applied preset: ${preset.name}`;
+                                styleLibraryModalOpen = false;
+                            }
+                        }"
+                    />
+                </div>
+            </div>
+        </div>
+
+        <!-- Diagnostics Dashboard Modal (Phase 10) -->
+        <div
+            v-if="diagnosticsModalOpen"
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Accessibility & Performance Diagnostics"
+            @click.self="diagnosticsModalOpen = false"
+        >
+            <div class="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-700 dark:bg-gray-900">
+                <div class="flex items-center justify-between border-b border-gray-200 px-5 py-3.5 dark:border-gray-700">
+                    <div>
+                        <h2 class="text-sm font-bold text-gray-900 dark:text-white">Accessibility &amp; Performance Diagnostics</h2>
+                        <p class="text-[11px] text-gray-500">WCAG 2.2 AA, Performance, Visual Quality &amp; Responsive Audit</p>
+                    </div>
+                    <button
+                        type="button"
+                        @click="diagnosticsModalOpen = false"
+                        class="rounded-lg px-2.5 py-1 text-xs font-semibold text-gray-500 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800"
+                    >
+                        Close
+                    </button>
+                </div>
+                <div class="flex-1 overflow-y-auto p-5">
+                    <DiagnosticsDashboard
+                        :blocks="state.document.blocks"
+                        :breakpoint="store.activeBreakpoint()"
+                        :viewport-width="targetWidth"
+                        :canvas-frame="canvasFrame"
+                        @select-block="(id) => { store.selectBlock(id); diagnosticsModalOpen = false; }"
+                        @apply-safe-fix="({ blockId, prop, value }) => { store.updateStyle(blockId, prop, value); }"
+                    />
+                </div>
+            </div>
+        </div>
+
         <!-- Global Design System Manager Modal -->
         <div
             v-if="designSystemModalOpen"
@@ -1966,7 +2089,6 @@ onUnmounted(() => {
             role="dialog"
             aria-modal="true"
             aria-label="Global Design System Manager"
-            @keydown.escape.window="designSystemModalOpen = false"
             @click.self="designSystemModalOpen = false"
         >
             <div class="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-700 dark:bg-gray-900">
