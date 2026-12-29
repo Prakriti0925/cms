@@ -9,6 +9,7 @@ use App\Extensions\Models\Extension;
 use App\Extensions\RemotePackageInstaller;
 use App\Licensing\Enums\LicenseState;
 use App\Licensing\LicenseManager;
+use App\Licensing\MarketplaceCatalogValidator;
 use App\Licensing\Models\LicenseCache;
 use BackedEnum;
 use Filament\Notifications\Notification;
@@ -16,6 +17,7 @@ use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
@@ -42,7 +44,135 @@ class MarketplaceBrowser extends Page
 
     public ?string $installError = null;
 
+    public const CATALOG_CACHE_KEY = 'cms:marketplace:catalog:fresh';
+    public const CATALOG_FALLBACK_CACHE_KEY = 'cms:marketplace:catalog:last_good';
+    public const CATALOG_CACHE_TTL_SECONDS = 600;
+
     public ?string $installingSlug = null;
+
+    public string $catalogSource = 'live'; // live | cached | offline
+
+    public string $search = '';
+
+    public string $selectedType = 'all';
+
+    public string $selectedCategory = 'all';
+
+    public string $pricingFilter = 'all'; // all | free | premium
+
+    public string $sortBy = 'featured'; // featured | newest | price_asc | price_desc | name
+
+    public ?string $detailSlug = null;
+
+    public function refreshCatalog(): void
+    {
+        $this->syncCatalog(forceRefresh: true);
+    }
+
+    public function clearFilters(): void
+    {
+        $this->search = '';
+        $this->selectedType = 'all';
+        $this->selectedCategory = 'all';
+        $this->pricingFilter = 'all';
+        $this->sortBy = 'featured';
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function getCategoriesProperty(): array
+    {
+        $cats = [];
+        foreach ($this->catalog as $item) {
+            $cat = is_string($item['category'] ?? null) && trim($item['category']) !== ''
+                ? trim($item['category'])
+                : 'General';
+            $cats[$cat] = true;
+        }
+        ksort($cats);
+
+        return array_keys($cats);
+    }
+
+    public function openDetail(string $slug): void
+    {
+        $this->detailSlug = $slug;
+    }
+
+    public function closeDetail(): void
+    {
+        $this->detailSlug = null;
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function getSelectedProductProperty(): ?array
+    {
+        $target = $this->detailSlug ?? $this->productSlug;
+        if (! is_string($target) || $target === '') {
+            return null;
+        }
+        foreach ($this->catalog as $item) {
+            if (($item['slug'] ?? null) === $target) {
+                return $item;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    public function getFilteredCatalogProperty(): array
+    {
+        $q = strtolower(trim($this->search));
+
+        $filtered = array_values(array_filter($this->catalog, function (array $item) use ($q): bool {
+            $type = (string) ($item['type'] ?? $item['product_type'] ?? 'plugin');
+            if ($this->selectedType !== 'all' && $type !== $this->selectedType) {
+                return false;
+            }
+            $cat = (string) ($item['category'] ?? 'General');
+            if ($this->selectedCategory !== 'all' && $cat !== $this->selectedCategory) {
+                return false;
+            }
+            $isFree = (bool) ($item['is_free'] ?? (((int) ($item['price_cents'] ?? 0)) <= 0));
+            if ($this->pricingFilter === 'free' && ! $isFree) {
+                return false;
+            }
+            if ($this->pricingFilter === 'premium' && $isFree) {
+                return false;
+            }
+            if ($q !== '') {
+                $hay = strtolower(
+                    (string) ($item['name'] ?? '') . ' ' .
+                    (string) ($item['short_description'] ?? '') . ' ' .
+                    (string) ($item['description'] ?? '') . ' ' .
+                    $cat
+                );
+                if (! str_contains($hay, $q)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }));
+
+        usort($filtered, function (array $a, array $b): int {
+            return match ($this->sortBy) {
+                'price_asc' => ((int) ($a['price_cents'] ?? 0)) <=> ((int) ($b['price_cents'] ?? 0)),
+                'price_desc' => ((int) ($b['price_cents'] ?? 0)) <=> ((int) ($a['price_cents'] ?? 0)),
+                'name' => strcmp((string) ($a['name'] ?? ''), (string) ($b['name'] ?? '')),
+                'newest' => strcmp((string) ($b['created_at'] ?? $b['version'] ?? ''), (string) ($a['created_at'] ?? $a['version'] ?? '')),
+                default => ((int) ($b['is_featured'] ?? 0)) <=> ((int) ($a['is_featured'] ?? 0)),
+            };
+        });
+
+        return $filtered;
+    }
 
     public static function canAccess(): bool
     {
@@ -72,27 +202,72 @@ class MarketplaceBrowser extends Page
         }
     }
 
-    public function syncCatalog(): void
+    public function syncCatalog(bool $forceRefresh = false): void
     {
         $this->syncError = null;
-        $baseUrl = app(LicenseManager::class)->baseUrl();
+
+        if (! $forceRefresh) {
+            $cached = Cache::get(self::CATALOG_CACHE_KEY);
+            if (is_array($cached)) {
+                $this->catalog = $cached;
+                $this->catalogSource = 'cached';
+                return;
+            }
+        }
+
+        try {
+            $baseUrl = app(LicenseManager::class)->baseUrl();
+        } catch (\InvalidArgumentException $e) {
+            $this->syncError = $e->getMessage();
+            $this->restoreLastKnownGoodCatalog();
+            return;
+        }
+
         $target = $this->formatTarget($baseUrl);
 
         try {
             $response = Http::timeout(3)->acceptJson()->get($baseUrl.'/api/v1/catalog');
 
             if ($response->successful()) {
-                $this->catalog = is_array($response->json('data')) ? $response->json('data') : [];
+                $sanitized = MarketplaceCatalogValidator::sanitizeCatalog(
+                    $response->json('data'),
+                    app()->environment('production'),
+                );
+
+                if ($sanitized === null) {
+                    $this->syncError = "Marketplace returned a malformed catalog response from {$target}.";
+                    $this->restoreLastKnownGoodCatalog();
+                    return;
+                }
+
+                $this->catalog = $sanitized;
+                $this->catalogSource = 'live';
+                Cache::put(self::CATALOG_CACHE_KEY, $sanitized, self::CATALOG_CACHE_TTL_SECONDS);
+                Cache::put(self::CATALOG_FALLBACK_CACHE_KEY, $sanitized, 86400);
             } else {
                 $this->syncError = "Marketplace catalog unavailable (HTTP {$response->status()} from {$target}). Installed extensions continue running normally.";
+                $this->restoreLastKnownGoodCatalog();
             }
         } catch (ConnectionException $exception) {
             $reason = str_contains(strtolower($exception->getMessage()), 'timed out')
                 ? 'request timed out'
                 : 'connection refused or host unreachable';
             $this->syncError = "Marketplace is unreachable ({$reason} at {$target}). Installed extensions continue running normally.";
+            $this->restoreLastKnownGoodCatalog();
         } catch (Throwable) {
             $this->syncError = "Marketplace is unreachable (unexpected client error at {$target}). Installed extensions continue running normally.";
+            $this->restoreLastKnownGoodCatalog();
+        }
+    }
+
+    private function restoreLastKnownGoodCatalog(): void
+    {
+        $fallback = Cache::get(self::CATALOG_FALLBACK_CACHE_KEY);
+        if (is_array($fallback) && $fallback !== []) {
+            $this->catalog = $fallback;
+            $this->catalogSource = 'cached';
+        } else {
+            $this->catalogSource = 'offline';
         }
     }
 

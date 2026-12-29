@@ -167,18 +167,52 @@
             @endif
 
             <div class="flex flex-wrap items-center gap-2">
+                <span
+                    data-catalog-source="{{ $catalogSource }}"
+                    class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                    style="{{ $catalogSource === 'live' ? 'background:#ecfdf5;color:#047857;' : ($catalogSource === 'cached' ? 'background:#eff6ff;color:#1d4ed8;' : 'background:#fef3c7;color:#92400e;') }}"
+                >
+                    <span class="h-1.5 w-1.5 rounded-full" style="{{ $catalogSource === 'live' ? 'background:#10b981;' : ($catalogSource === 'cached' ? 'background:#3b82f6;' : 'background:#f59e0b;') }}"></span>
+                    {{ $catalogSource === 'live' ? 'Live' : ($catalogSource === 'cached' ? 'Cached' : 'Offline') }}
+                </span>
                 @if (! $productSlug)
                     <input
                         type="search"
                         x-model="search"
+                        wire:model.live.debounce.250ms="search"
                         placeholder="Search extensions…"
                         aria-label="Search extensions"
-                        class="mkt-search w-48 rounded-lg px-3 py-1.5 text-xs focus:outline-none sm:w-56"
+                        class="mkt-search w-44 rounded-lg px-3 py-1.5 text-xs focus:outline-none sm:w-52"
                     />
+                    <select wire:model.live="pricingFilter" aria-label="Filter by pricing" class="mkt-search rounded-lg px-2 py-1.5 text-xs">
+                        <option value="all">All pricing</option>
+                        <option value="free">Free</option>
+                        <option value="premium">Premium</option>
+                    </select>
+                    @if (count($this->categories) > 1)
+                        <select wire:model.live="selectedCategory" aria-label="Filter by category" class="mkt-search rounded-lg px-2 py-1.5 text-xs">
+                            <option value="all">All categories</option>
+                            @foreach ($this->categories as $cat)
+                                <option value="{{ $cat }}">{{ $cat }}</option>
+                            @endforeach
+                        </select>
+                    @endif
+                    <select wire:model.live="sortBy" aria-label="Sort products" class="mkt-search rounded-lg px-2 py-1.5 text-xs">
+                        <option value="featured">Featured</option>
+                        <option value="newest">Newest</option>
+                        <option value="name">Name (A–Z)</option>
+                        <option value="price_asc">Price: Low to High</option>
+                        <option value="price_desc">Price: High to Low</option>
+                    </select>
+                    @if ($search !== '' || $selectedCategory !== 'all' || $pricingFilter !== 'all' || $sortBy !== 'featured')
+                        <button type="button" wire:click="clearFilters" @click="search = ''; activeType = 'all'" class="rounded-lg px-2 py-1.5 text-xs font-medium text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-white">
+                            Clear
+                        </button>
+                    @endif
                 @endif
-                <x-filament::button color="gray" size="sm" wire:click="syncCatalog" wire:loading.attr="disabled">
-                    <span wire:loading.remove wire:target="syncCatalog">Sync Catalog</span>
-                    <span wire:loading wire:target="syncCatalog">Syncing…</span>
+                <x-filament::button color="gray" size="sm" wire:click="refreshCatalog" wire:loading.attr="disabled">
+                    <span wire:loading.remove wire:target="refreshCatalog">Refresh</span>
+                    <span wire:loading wire:target="refreshCatalog">Syncing…</span>
                 </x-filament::button>
             </div>
         </div>
@@ -444,5 +478,62 @@
                 ></iframe>
             </div>
         </div>
+
+        @if ($detailSlug && $this->selectedProduct)
+            @php $detail = $this->selectedProduct; @endphp
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="{{ $detail['name'] ?? 'Product details' }}"
+                class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+                wire:click.self="closeDetail"
+            >
+                <div class="w-full max-w-xl overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-gray-700 dark:bg-gray-900">
+                    <div class="flex items-center justify-between border-b border-gray-200 px-5 py-3.5 dark:border-gray-700">
+                        <div>
+                            <h3 class="text-sm font-bold text-gray-950 dark:text-white">{{ $detail['name'] ?? '' }}</h3>
+                            <p class="text-xs text-gray-500 dark:text-gray-400">
+                                {{ $detail['category'] ?? 'General' }} · v{{ $detail['version'] ?? '1.0.0' }}
+                                @if (! empty($detail['type'])) · {{ ucfirst(str_replace('_', ' ', (string) $detail['type'])) }} @endif
+                            </p>
+                        </div>
+                        <button type="button" wire:click="closeDetail" class="rounded-lg px-2.5 py-1 text-xs font-semibold text-gray-500 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-800">
+                            Close
+                        </button>
+                    </div>
+                    <div class="max-h-[70vh] space-y-3 overflow-y-auto p-5 text-sm text-gray-700 dark:text-gray-200">
+                        @if (! empty($detail['featured_image']))
+                            <img src="{{ $detail['featured_image'] }}" alt="{{ $detail['name'] ?? '' }}" class="max-h-52 w-full rounded-xl object-cover" loading="lazy" />
+                        @endif
+                        <p>{{ $detail['description'] ?? $detail['short_description'] ?? '' }}</p>
+                        @if (! empty($detail['compatibility']))
+                            <p class="text-xs text-gray-500"><strong>Compatibility:</strong> {{ $detail['compatibility'] }}</p>
+                        @endif
+                        @if (! empty($detail['screenshots']) && is_array($detail['screenshots']))
+                            <div class="grid grid-cols-2 gap-2">
+                                @foreach ($detail['screenshots'] as $shot)
+                                    <img src="{{ $shot }}" alt="Screenshot" class="h-28 w-full rounded-lg border border-gray-200 object-cover dark:border-gray-700" loading="lazy" />
+                                @endforeach
+                            </div>
+                        @endif
+                        <div class="flex flex-wrap items-center justify-between gap-2 border-t border-gray-200 pt-3 dark:border-gray-700">
+                            <span class="text-sm font-bold text-gray-900 dark:text-white">
+                                {{ $detail['price_formatted'] ?? (! empty($detail['is_free']) ? 'Free' : 'Premium') }}
+                            </span>
+                            <div class="flex items-center gap-2">
+                                @if (! empty($detail['demo_url']))
+                                    <a href="{{ $detail['demo_url'] }}" target="_blank" rel="noopener noreferrer" class="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold hover:bg-gray-50 dark:border-gray-600 dark:hover:bg-gray-800">
+                                        Live Demo
+                                    </a>
+                                @endif
+                                <x-filament::button size="sm" wire:click="installProduct('{{ $detail['slug'] }}')">
+                                    Install
+                                </x-filament::button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endif
     </div>
 </x-filament-panels::page>

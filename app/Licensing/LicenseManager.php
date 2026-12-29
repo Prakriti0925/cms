@@ -23,7 +23,30 @@ class LicenseManager
 
     public function baseUrl(): string
     {
-        return rtrim($this->marketplaceBaseUrl !== '' ? $this->marketplaceBaseUrl : (string) config('cms.marketplace_url', 'http://127.0.0.1:8001'), '/');
+        $raw = rtrim($this->marketplaceBaseUrl !== '' ? $this->marketplaceBaseUrl : (string) config('cms.marketplace_url', 'http://127.0.0.1:8001'), '/');
+
+        return self::validateMarketplaceUrl($raw, app()->environment('production'));
+    }
+
+    public static function validateMarketplaceUrl(string $url, bool $requireHttps = false): string
+    {
+        $trimmed = rtrim(trim($url), '/');
+        $parts = parse_url($trimmed);
+
+        if (! is_array($parts) || empty($parts['scheme']) || empty($parts['host'])) {
+            throw new \InvalidArgumentException('Invalid Marketplace URL configured.');
+        }
+
+        $scheme = strtolower($parts['scheme']);
+        if (! in_array($scheme, ['http', 'https'], true)) {
+            throw new \InvalidArgumentException("Unsupported Marketplace URL scheme \"{$scheme}\".");
+        }
+
+        if ($requireHttps && $scheme !== 'https') {
+            throw new \InvalidArgumentException('Marketplace URL must use HTTPS in production.');
+        }
+
+        return $trimmed;
     }
 
     /**
