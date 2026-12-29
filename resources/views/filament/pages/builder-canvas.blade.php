@@ -284,9 +284,8 @@
 
         .cms-rotate-handle {
             position: absolute;
-            top: -30px;
-            left: 50%;
-            transform: translateX(-50%);
+            top: -4px;
+            right: -28px;
             width: 24px;
             height: 24px;
             border-radius: 9999px;
@@ -305,20 +304,9 @@
             -webkit-user-select: none;
             z-index: 10000;
         }
-        .cms-rotate-handle::after {
-            content: '';
-            position: absolute;
-            bottom: -10px;
-            left: 50%;
-            width: 2px;
-            height: 10px;
-            background: #2563eb;
-            transform: translateX(-50%);
-            pointer-events: none;
-        }
         .cms-rotate-handle:hover {
             background: #1d4ed8;
-            transform: translateX(-50%) scale(1.1);
+            transform: scale(1.1);
         }
         .cms-rotate-handle:active {
             cursor: grabbing;
@@ -673,6 +661,16 @@
                     overlay.style.left = rect.left + 'px';
                     overlay.style.width = rect.width + 'px';
                     overlay.style.height = rect.height + 'px';
+                    const rotH = document.getElementById('cms-builder-rotate-handle');
+                    if (rotH) {
+                        if (window.innerWidth - rect.right >= 34) {
+                            rotH.style.top = '-4px';
+                            rotH.style.right = '-28px';
+                        } else {
+                            rotH.style.top = '-26px';
+                            rotH.style.right = '18px';
+                        }
+                    }
                 }
 
                 const groupBox = document.getElementById('cms-builder-group-box');
